@@ -126,7 +126,8 @@ fn section(ui: &mut egui::Ui, title: &str, rows: &[(&str, String)]) {
     egui::Grid::new(title).num_columns(2).spacing([12.0, 3.0]).show(ui, |ui| {
         for (label, value) in rows {
             ui.label(egui::RichText::new(*label).weak());
-            ui.label(value);
+            // Long values (e.g. owners) wrap rather than run off the panel.
+            ui.add(egui::Label::new(value).wrap());
             ui.end_row();
         }
     });

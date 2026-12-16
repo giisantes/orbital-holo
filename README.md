@@ -1,13 +1,24 @@
 # Orbital Holo
 
-A spinnable hologram globe showing every tracked active satellite in real time.
-Click a satellite (coming soon) to zoom in on a rotating 3D hologram of it with
-its details: name, crew, mass, size, speed and launch date.
+**A live 3D globe of every tracked satellite, in your browser.** Spin it, search it,
+click any dot to see what it is, and find out what's passing over you tonight.
+
+**[Open the live site](https://giisantes.github.io/orbital-holo/)**: works on phones too.
+
+![Orbital Holo: the ISS selected on a spinning globe of satellites](docs/demo.gif)
+
+- **~17,000 real satellites**, positioned with SGP4 from CelesTrak data refreshed every 6 hours
+- **Click or search** (name, NORAD ID or designator) for what it is, who launched it, where it is now and its orbit
+- **What's above me?** Passes over your location in the next 12 hours, flagged when visible to the eye; predictions match [Skyfield](https://rhodesmill.org/skyfield/) to within seconds
+- **Runs anywhere**: one Rust codebase for desktop and the web (WebAssembly), no server needed
+
+## How it's built
 
 | Part | Tech | Job |
 |---|---|---|
-| `client/` | Rust, [Bevy](https://bevyengine.org) 0.19, `sgp4`, `rayon` | Renders the globe and works out satellite positions |
-| `backend/` | Go (standard library only) | Fetches orbital data (every 6 h) and the satellite catalogue (daily) from CelesTrak, caches them and serves them to the client |
+| `client/` | Rust, [Bevy](https://bevyengine.org) 0.19, `sgp4`, egui | The app: globe, satellites, panels, pass prediction. Builds for desktop and WebAssembly |
+| `backend/` | Go (standard library only) | Local development: caches CelesTrak data and serves it to the desktop app |
+| `.github/workflows/` | GitHub Actions | Builds the web version and refreshes its data every 6 hours on GitHub Pages |
 
 ## Running it
 

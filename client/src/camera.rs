@@ -57,14 +57,18 @@ impl Default for OrbitCamera {
 pub struct AutoRotate(pub bool);
 
 /// Request to turn the camera to face a catalogue index. Cleared when the
-/// camera arrives or the user grabs the globe.
+/// camera arrives, after `FLY_MAX_SECS`, or when the user grabs the globe.
 #[derive(Resource, Default)]
 pub struct FlyTo(pub Option<usize>);
+
+/// A flight never lasts longer than this, so the camera can't stay locked on
+/// a moving satellite.
+const FLY_MAX_SECS: f32 = 2.5;
 
 /// Fraction of the remaining angle covered per second while flying; gives a
 /// fast start and gentle arrival, about a second overall.
 const FLY_RATE: f32 = 5.0;
-const FLY_DONE_RADIANS: f32 = 0.002;
+const FLY_DONE_RADIANS: f32 = 0.005;
 
 /// Radians per second: one lap of the globe in about two minutes.
 const AUTO_ROTATE_SPEED: f32 = 0.05;
@@ -124,13 +128,26 @@ fn angle_diff(from: f32, to: f32) -> f32 {
 
 fn fly_to(
     time: Res<Time>,
+    mut flying_for: Local<(Option<usize>, f32)>,
     buttons: Res<ButtonInput<MouseButton>>,
     touches: Res<Touches>,
     mut request: ResMut<FlyTo>,
     dots: Query<(&crate::satellites::SatelliteDot, &Transform), Without<OrbitCamera>>,
     mut q: Query<&mut OrbitCamera>,
 ) {
-    let Some(index) = request.0 else { return };
+    let Some(index) = request.0 else {
+        *flying_for = (None, 0.0);
+        return;
+    };
+    // Time limit, restarted whenever a new target is requested.
+    if flying_for.0 != Some(index) {
+        *flying_for = (Some(index), 0.0);
+    }
+    flying_for.1 += time.delta_secs();
+    if flying_for.1 > FLY_MAX_SECS {
+        request.0 = None;
+        return;
+    }
     // Grabbing the globe cancels the flight.
     if buttons.pressed(MouseButton::Left) || touches.iter().next().is_some() {
         request.0 = None;
@@ -244,6 +261,7 @@ fn zoomed_distance(distance: f32, delta: f32, unit: MouseScrollUnit) -> f32 {
 fn coast(
     time: Res<Time>,
     auto: Res<AutoRotate>,
+    flying: Res<FlyTo>,
     buttons: Res<ButtonInput<MouseButton>>,
     touches: Res<Touches>,
     mut q: Query<&mut OrbitCamera>,
@@ -253,7 +271,9 @@ fn coast(
         return;
     }
     let dt = time.delta_secs();
-    let drift = if should_auto_rotate(auto.0, false) { AUTO_ROTATE_SPEED } else { 0.0 };
+    // No drift during a fly-to: it would keep pulling the view off target, and
+    // the flight would chase the satellite forever.
+    let drift = if should_auto_rotate(auto.0, false) && flying.0.is_none() { AUTO_ROTATE_SPEED } else { 0.0 };
     for mut cam in &mut q {
         cam.yaw += (cam.yaw_velocity + drift) * dt;
         cam.pitch = (cam.pitch + cam.pitch_velocity * dt).clamp(-PITCH_LIMIT, PITCH_LIMIT);
