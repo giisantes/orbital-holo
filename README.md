@@ -28,7 +28,7 @@ then `cd client && cargo run --release` in a second terminal.
 Offline: save `https://celestrak.org/NORAD/elements/gp.php?GROUP=active&FORMAT=json`
 once and run `cargo run --release -- path/to/active.json`.
 
-Controls: left-drag to rotate, scroll to zoom, `S` to show/hide Starlink, `C` to show/hide other mega-constellations (OneWeb, Kuiper, Qianfan), `Tab` to show/hide the sidebar. The sidebar has the same layer toggles as checkboxes, plus one for the space station orbit paths.
+Controls: left-drag to rotate, scroll to zoom, `S` to show/hide Starlink, `C` to show/hide other mega-constellations (OneWeb, Kuiper, Qianfan), `H` to hide/show every satellite (leaving just the globe), `Tab` to show/hide the sidebar. The sidebar has checkboxes for every layer (stations, station orbits, Starlink, other constellations, other satellites) and for auto-rotate. The globe drifts slowly on its own until you click it.
 
 Colours: cyan (#00FFFF) = crewed stations (ISS, Tiangong) with their orbit drawn, amber = other satellites, dim blue = mega-constellations.
 
@@ -71,8 +71,8 @@ Greenwich Mean Sidereal Time each frame: one transform instead of thousands.
 
 - Orbital elements: [CelesTrak](https://celestrak.org)
 - Coastlines: [Natural Earth](https://www.naturalearthdata.com) 1:50m (public domain)
-- Font: [Orbitron](https://github.com/theleagueof/orbitron) by The League of Moveable Type (SIL Open Font License 1.1, `client/assets/fonts/OFL.txt`)
+- Fonts: [Orbitron](https://github.com/theleagueof/orbitron) (headings) and [Exo 2](https://github.com/googlefonts/Exo-2.0) (body), both SIL Open Font License 1.1, see `client/assets/fonts/OFL-*.txt`
 
 ## Licence
 
-Code is MIT licensed (see `LICENSE`). Orbital data comes from CelesTrak and is not covered by this licence. The bundled Orbitron font is under the SIL Open Font License.
+Code is MIT licensed (see `LICENSE`). Orbital data comes from CelesTrak and is not covered by this licence. The bundled Orbitron and Exo 2 fonts are under the SIL Open Font License.

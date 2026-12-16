@@ -3,7 +3,8 @@
 //! just nudges each dot along its velocity. That keeps per-frame cost tiny.
 //!
 //! Each satellite's look comes from its `Category`: stations are large, cyan (#00FFFF) and
-//! have their orbit drawn; Starlink (`S`) and other mega-constellations (`C`) are hidden until toggled.
+//! have their orbit drawn; Starlink (`S`) and other mega-constellations (`C`) are hidden until toggled;
+//! `H` hides every satellite at once.
 
 use std::sync::Arc;
 
@@ -77,27 +78,44 @@ pub struct Snapshot {
 struct SnapshotTimer(Timer);
 
 /// What the user has chosen to see. Starts uncluttered: constellations
-/// hidden, station orbit paths shown.
+/// hidden, everything else shown. `show_satellites` is a master switch that
+/// leaves just the globe without losing the per-layer choices.
 #[derive(Resource)]
 pub struct ViewFilter {
+    pub show_satellites: bool,
+    pub show_stations: bool,
+    pub show_station_paths: bool,
     pub show_starlink: bool,
     pub show_mega_constellations: bool,
-    pub show_station_paths: bool,
+    pub show_other: bool,
 }
 
 impl Default for ViewFilter {
     fn default() -> Self {
-        Self { show_starlink: false, show_mega_constellations: false, show_station_paths: true }
+        Self {
+            show_satellites: true,
+            show_stations: true,
+            show_station_paths: true,
+            show_starlink: false,
+            show_mega_constellations: false,
+            show_other: true,
+        }
     }
 }
 
 impl ViewFilter {
     pub fn shows(&self, category: Category) -> bool {
-        match category {
-            Category::Starlink => self.show_starlink,
-            Category::MegaConstellation => self.show_mega_constellations,
-            Category::Station | Category::Other => true,
-        }
+        self.show_satellites
+            && match category {
+                Category::Station => self.show_stations,
+                Category::Starlink => self.show_starlink,
+                Category::MegaConstellation => self.show_mega_constellations,
+                Category::Other => self.show_other,
+            }
+    }
+
+    pub fn shows_station_paths(&self) -> bool {
+        self.show_satellites && self.show_station_paths
     }
 }
 
@@ -130,6 +148,9 @@ fn refresh_snapshot(
 }
 
 fn toggle_filter(keys: Res<ButtonInput<KeyCode>>, mut filter: ResMut<ViewFilter>) {
+    if keys.just_pressed(KeyCode::KeyH) {
+        filter.show_satellites = !filter.show_satellites;
+    }
     if keys.just_pressed(KeyCode::KeyS) {
         filter.show_starlink = !filter.show_starlink;
     }
@@ -239,7 +260,7 @@ fn refresh_orbit_paths(time: Res<Time>, catalogue: Res<Catalogue>, mut paths: Re
 }
 
 fn draw_orbit_paths(paths: Res<OrbitPaths>, filter: Res<ViewFilter>, mut gizmos: Gizmos) {
-    if !filter.show_station_paths {
+    if !filter.shows_station_paths() {
         return;
     }
     for path in &paths.paths {
@@ -259,5 +280,17 @@ mod tests {
         f.show_starlink = true;
         assert!(f.shows(Category::Starlink));
         assert!(!f.shows(Category::MegaConstellation));
+    }
+
+    #[test]
+    fn master_switch_hides_everything_and_restores_choices() {
+        let mut f = ViewFilter { show_starlink: true, ..default() };
+        f.show_satellites = false;
+        for c in [Category::Station, Category::Starlink, Category::MegaConstellation, Category::Other] {
+            assert!(!f.shows(c), "{c:?} still visible");
+        }
+        assert!(!f.shows_station_paths());
+        f.show_satellites = true;
+        assert!(f.shows(Category::Starlink), "per-layer choice should survive");
     }
 }

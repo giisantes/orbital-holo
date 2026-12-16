@@ -7,13 +7,17 @@
 use bevy::prelude::*;
 use bevy_egui::{EguiContexts, EguiPlugin, EguiPrimaryContextPass, egui};
 
+use crate::camera::AutoRotate;
 use crate::orbit::Category;
 use crate::satellites::{Catalogue, ViewFilter};
 
-/// Orbitron (SIL Open Font License, see assets/fonts/OFL.txt). Embedded so the
-/// app ships as one binary. Used for headings only: it gets hard to read small.
+/// Orbitron for headings (it gets hard to read small) and Exo 2 for body text.
+/// Both SIL Open Font License (see assets/fonts/OFL-*.txt), embedded so the app
+/// ships as one binary.
 const ORBITRON: &[u8] = include_bytes!("../assets/fonts/Orbitron.ttf");
+const EXO2: &[u8] = include_bytes!("../assets/fonts/Exo2.ttf");
 const DISPLAY_FONT: &str = "orbitron";
+const BODY_FONT: &str = "exo2";
 
 const ACCENT: egui::Color32 = egui::Color32::from_rgb(0x00, 0xFF, 0xFF);
 const PANEL_BG: egui::Color32 = egui::Color32::from_rgba_premultiplied(0, 12, 18, 225);
@@ -69,17 +73,29 @@ fn install_fonts(mut contexts: EguiContexts, mut ready: ResMut<FontsReady>) -> R
     if ready.0 {
         return Ok(());
     }
+    contexts.ctx_mut()?.set_fonts(font_definitions());
+    ready.0 = true;
+    Ok(())
+}
+
+/// Orbitron as a named family for headings; Exo 2 first in the default
+/// proportional family so all other text uses it (egui's font stays as fallback).
+fn font_definitions() -> egui::FontDefinitions {
     let mut fonts = egui::FontDefinitions::default();
-    fonts.font_data.insert(
-        DISPLAY_FONT.to_owned(),
-        std::sync::Arc::new(egui::FontData::from_static(ORBITRON)),
-    );
+    for (name, bytes) in [(DISPLAY_FONT, ORBITRON), (BODY_FONT, EXO2)] {
+        fonts
+            .font_data
+            .insert(name.to_owned(), std::sync::Arc::new(egui::FontData::from_static(bytes)));
+    }
     fonts
         .families
         .insert(egui::FontFamily::Name(DISPLAY_FONT.into()), vec![DISPLAY_FONT.to_owned()]);
-    contexts.ctx_mut()?.set_fonts(fonts);
-    ready.0 = true;
-    Ok(())
+    fonts
+        .families
+        .entry(egui::FontFamily::Proportional)
+        .or_default()
+        .insert(0, BODY_FONT.to_owned());
+    fonts
 }
 
 /// Heading-style text in Orbitron.
@@ -105,6 +121,7 @@ fn draw_sidebar(
     mut contexts: EguiContexts,
     mut state: ResMut<SidebarState>,
     mut filter: ResMut<ViewFilter>,
+    mut auto_rotate: ResMut<AutoRotate>,
     counts: Option<Res<CategoryCounts>>,
     fonts: Res<FontsReady>,
 ) -> Result {
@@ -145,24 +162,41 @@ fn draw_sidebar(
             ui.separator();
 
             ui.label(display("LAYERS", 11.0));
-            ui.checkbox(
-                &mut filter.show_station_paths,
-                format!("Space station orbits ({})", counts.station),
-            );
-            ui.checkbox(&mut filter.show_starlink, format!("Starlink ({})", counts.starlink))
-                .on_hover_text("Toggle with S");
-            ui.checkbox(
-                &mut filter.show_mega_constellations,
-                format!("Other constellations ({})", counts.mega),
-            )
-            .on_hover_text("OneWeb, Kuiper, Qianfan. Toggle with C");
+            ui.checkbox(&mut filter.show_satellites, "Show satellites")
+                .on_hover_text("Untick to leave just the globe. Toggle with H");
+            // Per-layer choices are kept while the master switch is off.
+            ui.add_enabled_ui(filter.show_satellites, |ui| {
+                ui.indent("layers", |ui| {
+                    ui.checkbox(&mut filter.show_stations, format!("Space stations ({})", counts.station));
+                    ui.checkbox(&mut filter.show_station_paths, "Station orbits");
+                    ui.checkbox(&mut filter.show_starlink, format!("Starlink ({})", counts.starlink))
+                        .on_hover_text("Toggle with S");
+                    ui.checkbox(
+                        &mut filter.show_mega_constellations,
+                        format!("Other constellations ({})", counts.mega),
+                    )
+                    .on_hover_text("OneWeb, Kuiper, Qianfan. Toggle with C");
+                    ui.checkbox(&mut filter.show_other, format!("Other satellites ({})", counts.other));
+                });
+            });
 
-            let visible = counts.station
-                + counts.other
-                + if filter.show_starlink { counts.starlink } else { 0 }
-                + if filter.show_mega_constellations { counts.mega } else { 0 };
+            let visible = [
+                (Category::Station, counts.station),
+                (Category::Starlink, counts.starlink),
+                (Category::MegaConstellation, counts.mega),
+                (Category::Other, counts.other),
+            ]
+            .iter()
+            .filter(|(c, _)| filter.shows(*c))
+            .map(|(_, n)| n)
+            .sum::<usize>();
             ui.add_space(4.0);
             ui.label(egui::RichText::new(format!("Showing {visible} satellites")).weak());
+
+            ui.add_space(12.0);
+            ui.label(display("VIEW", 11.0));
+            ui.checkbox(&mut auto_rotate.0, "Auto-rotate")
+                .on_hover_text("Stops when you click the globe");
 
             ui.add_space(12.0);
             ui.label(display("CONTROLS", 11.0));
@@ -171,6 +205,7 @@ fn draw_sidebar(
                 ("Scroll", "Zoom"),
                 ("S", "Starlink"),
                 ("C", "Other constellations"),
+                ("H", "Hide / show all satellites"),
                 ("Tab", "Show / hide sidebar"),
             ] {
                 ui.horizontal(|ui| {
@@ -200,19 +235,14 @@ mod tests {
     use super::*;
 
     fn register(ctx: &egui::Context) {
-        let mut fonts = egui::FontDefinitions::default();
-        fonts.font_data.insert(
-            DISPLAY_FONT.to_owned(),
-            std::sync::Arc::new(egui::FontData::from_static(ORBITRON)),
-        );
-        fonts
-            .families
-            .insert(egui::FontFamily::Name(DISPLAY_FONT.into()), vec![DISPLAY_FONT.to_owned()]);
-        ctx.set_fonts(fonts);
+        ctx.set_fonts(font_definitions());
     }
 
     fn draw_heading(ctx: &egui::Context) {
-        egui::Area::new(egui::Id::new("t")).show(ctx, |ui| ui.label(display("ORBITAL HOLO", 18.0)));
+        egui::Area::new(egui::Id::new("t")).show(ctx, |ui| {
+            ui.label(display("ORBITAL HOLO", 18.0)); // Orbitron
+            ui.label("Starlink (9000)"); // Exo 2 via the default family
+        });
     }
 
     /// One egui frame, the same way bevy_egui drives it.
