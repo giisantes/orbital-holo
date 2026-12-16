@@ -37,6 +37,8 @@ pub struct PanelRects {
     pub sidebar: Option<egui::Rect>,
     pub open_button: Option<egui::Rect>,
     pub info: Option<egui::Rect>,
+    /// Box inside the info panel where the hologram model is drawn.
+    pub model: Option<egui::Rect>,
 }
 
 impl PanelRects {
@@ -486,6 +488,7 @@ mod tests {
         let rects = PanelRects {
             sidebar: Some(egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(240.0, 600.0))),
             open_button: None,
+            model: None,
             info: Some(egui::Rect::from_min_max(egui::pos2(720.0, 0.0), egui::pos2(1000.0, 600.0))),
         };
         assert!(rects.contains(Vec2::new(100.0, 300.0)), "sidebar");

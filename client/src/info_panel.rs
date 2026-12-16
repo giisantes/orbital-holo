@@ -33,6 +33,7 @@ fn draw_info_panel(
     mut rects: ResMut<PanelRects>,
 ) -> Result {
     rects.info = None;
+    rects.model = None;
     let Some(index) = selection.selected else { return Ok(()) };
     if !fonts.0 {
         return Ok(());
@@ -60,10 +61,12 @@ fn draw_info_panel(
         .inner_margin(egui::Margin::same(14));
 
     let mut close = false;
-    let panel = match layout::info_placement(space.width(), space.height()) {
+    let placement = layout::info_placement(space.width(), space.height());
+    let panel = match placement {
         InfoPlacement::Right { width } => egui::Panel::right("info_panel").exact_size(width),
         InfoPlacement::Bottom { height } => egui::Panel::bottom("info_panel_bottom").exact_size(height),
     };
+    let mut model_box = None;
     let shown = panel.resizable(false).frame(frame).show(&mut root, |ui| {
         ui.horizontal(|ui| {
             ui.add(egui::Label::new(display(&sat.name, 15.0)).wrap());
@@ -72,6 +75,15 @@ fn draw_info_panel(
             });
         });
         ui.separator();
+        // The hologram model (model.rs) is drawn into this box. The bottom
+        // sheet on small screens has no room for it.
+        if matches!(placement, InfoPlacement::Right { .. }) && space.height() >= 520.0 {
+            let width = ui.available_width();
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(width, (width * 0.6).min(170.0)), egui::Sense::hover());
+            ui.painter().rect_stroke(rect, 2.0, egui::Stroke::new(1.0, ACCENT.gamma_multiply(0.25)), egui::StrokeKind::Inside);
+            model_box = Some(rect.shrink(1.0));
+            ui.add_space(4.0);
+        }
 
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         let unknown = || "Unknown".to_owned();
@@ -114,6 +126,7 @@ fn draw_info_panel(
         });
     });
     rects.info = Some(shown.response.rect);
+    rects.model = model_box;
     if close {
         selection.selected = None;
     }
