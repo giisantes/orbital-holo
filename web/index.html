@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Orbital Holo: live satellite tracker</title>
+  <link rel="icon" href="data:,">
+  <meta name="description" content="A real-time 3D globe of every tracked satellite. Click one to see what it is, where it is and where it's going.">
+  <style>
+    html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+    /* Bevy sizes the canvas to this container (fit_canvas_to_parent). */
+    #app { position: fixed; inset: 0; }
+    /* Let the app handle touch gestures instead of the browser scrolling/zooming. */
+    canvas { display: block; outline: none; touch-action: none; }
+    #boot {
+      position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+      color: #00ffff; font: 16px system-ui, sans-serif; letter-spacing: 0.05em; pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+  <div id="app"><canvas id="bevy"></canvas></div>
+  <!-- Shown while the app itself downloads; the app shows its own message once running. -->
+  <div id="boot">Starting Orbital Holo…</div>
+  <noscript><p style="color:#fff">Orbital Holo needs JavaScript and WebAssembly.</p></noscript>
+  <script type="module">
+    const boot = document.getElementById("boot");
+    const isWebGlProblem = (e) => /webgl|adapter|gpu|wgpu/i.test(String(e));
+    // Dynamic import, so a failed download of the app itself is caught too.
+    import("./orbital-holo.js")
+      .then((app) => app.default())
+      .catch((e) => {
+        // Bevy's event loop throws on purpose to hand control to the browser.
+        if (String(e).includes("Using exceptions for control flow")) return;
+        boot.textContent = isWebGlProblem(e)
+          ? "Sorry, this browser can't run Orbital Holo: it needs WebGL2 graphics."
+          : `Sorry, Orbital Holo couldn't start (${e}). Try reloading the page.`;
+        boot.dataset.failed = "1";
+        throw e;
+      })
+      .finally(() => { if (!boot.dataset.failed) boot.remove(); });
+  </script>
+</body>
+</html>

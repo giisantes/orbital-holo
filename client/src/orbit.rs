@@ -1,7 +1,6 @@
 //! Orbit maths with no Bevy dependency, so it can be unit-tested and reused
 //! (e.g. in a WebAssembly build or the backend later).
 
-use rayon::prelude::*;
 use sgp4::chrono::NaiveDateTime;
 
 /// Kilometres per render unit. 1 unit = 1000 km keeps numbers near 1–50,
@@ -145,10 +144,19 @@ pub fn orbit_path(sat: &Satellite, now: &NaiveDateTime, samples: usize) -> Vec<[
         .collect()
 }
 
-/// Propagates every satellite in parallel across CPU cores.
-/// Index `i` of the result belongs to `sats[i]`; `None` means propagation failed.
-pub fn propagate_all(sats: &[Satellite], t: &NaiveDateTime) -> Vec<Option<State>> {
-    sats.par_iter().map(|s| s.state_at(t)).collect()
+/// Propagates `sats[range]`: in parallel across CPU cores on desktop, on one
+/// core on the web (browsers only allow threads with headers GitHub Pages
+/// can't set). Element `k` of the result belongs to `sats[range.start + k]`;
+/// `None` means propagation failed.
+pub fn propagate_range(sats: &[Satellite], range: std::ops::Range<usize>, t: &NaiveDateTime) -> Vec<Option<State>> {
+    let slice = &sats[range];
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        use rayon::prelude::*;
+        slice.par_iter().map(|s| s.state_at(t)).collect()
+    }
+    #[cfg(target_arch = "wasm32")]
+    slice.iter().map(|s| s.state_at(t)).collect()
 }
 
 /// TEME (z = north pole) to render space (y = up), scaled to render units.
@@ -281,5 +289,29 @@ mod tests {
         let truth = sat.state_at(&t1).unwrap().position_km;
         let err: f64 = (0..3).map(|i| (guess[i] - truth[i]).powi(2)).sum::<f64>().sqrt();
         assert!(err < 0.1, "error {err} km");
+    }
+}
+
+#[cfg(test)]
+mod bench {
+    use super::*;
+
+    /// Run with: cargo test bench_single_core -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn bench_single_core_propagation() {
+        let base = r#"{"OBJECT_NAME":"X","OBJECT_ID":"1998-067A","EPOCH":"2020-07-12T21:16:01.000416","MEAN_MOTION":15.49507896,"ECCENTRICITY":0.0001052,"INCLINATION":51.6455,"RA_OF_ASC_NODE":200.5097,"ARG_OF_PERICENTER":12.5927,"MEAN_ANOMALY":@@,"EPHEMERIS_TYPE":0,"CLASSIFICATION_TYPE":"U","NORAD_CAT_ID":25544,"ELEMENT_SET_NO":999,"REV_AT_EPOCH":23587,"BSTAR":0.0049,"MEAN_MOTION_DOT":0.00000406,"MEAN_MOTION_DDOT":0}"#;
+        let sats: Vec<Satellite> = (0..17_000)
+            .map(|i| Satellite::new(serde_json::from_str(&base.replace("@@", &format!("{}", i % 360))).unwrap()).unwrap())
+            .collect();
+        let t = sats[0].elements.datetime + sgp4::chrono::Duration::days(1);
+        let start = std::time::Instant::now();
+        let runs = 20;
+        for _ in 0..runs {
+            let n = sats.iter().filter_map(|s| s.state_at(&t)).count();
+            assert_eq!(n, 17_000);
+        }
+        let per = start.elapsed().as_secs_f64() * 1000.0 / runs as f64;
+        println!("17k satellites, one core: {per:.2} ms per full update");
     }
 }

@@ -8,10 +8,11 @@ use bevy::prelude::*;
 use bevy_egui::{EguiContexts, EguiPlugin, EguiPrimaryContextPass, egui};
 
 use crate::camera::{AutoRotate, FlyTo};
+use crate::layout;
 use crate::search;
 use crate::selection::Selection;
 use crate::orbit::Category;
-use crate::satellites::{Catalogue, ViewFilter};
+use crate::satellites::{Catalogue, LoadStatus, ViewFilter};
 
 /// Orbitron for headings (it gets hard to read small) and Exo 2 for body text.
 /// Both SIL Open Font License (see assets/fonts/OFL-*.txt), embedded so the app
@@ -24,6 +25,44 @@ const BODY_FONT: &str = "exo2";
 pub const ACCENT: egui::Color32 = egui::Color32::from_rgb(0x00, 0xFF, 0xFF);
 pub const PANEL_BG: egui::Color32 = egui::Color32::from_rgba_premultiplied(0, 12, 18, 225);
 
+/// Screen rectangles (logical pixels) of the egui panels this frame. The
+/// globe ignores presses and releases inside them, so clicking a link or
+/// button in a panel never also counts as a click on the globe behind it.
+/// Tracked here rather than relying only on egui's "wants pointer" flags.
+#[derive(Resource, Default)]
+pub struct PanelRects {
+    pub sidebar: Option<egui::Rect>,
+    pub open_button: Option<egui::Rect>,
+    pub info: Option<egui::Rect>,
+}
+
+impl PanelRects {
+    pub fn contains(&self, point: Vec2) -> bool {
+        let p = egui::pos2(point.x, point.y);
+        [self.sidebar, self.open_button, self.info].into_iter().flatten().any(|r| r.contains(p))
+    }
+}
+
+/// True when the pointer is over any UI: a tracked panel, or anything egui
+/// says it is using. Systems that react to clicks on the globe check this.
+pub fn pointer_over_ui(
+    window: &Window,
+    rects: &PanelRects,
+    egui_wants: &bevy_egui::input::EguiWantsInput,
+) -> bool {
+    egui_wants.wants_any_pointer_input()
+        || window.cursor_position().is_some_and(|c| rects.contains(c))
+}
+
+/// Run condition form of [`pointer_over_ui`] negated: the pointer is free for the globe.
+pub fn pointer_free(
+    window: Single<&Window, With<bevy::window::PrimaryWindow>>,
+    rects: Res<PanelRects>,
+    egui_wants: Res<bevy_egui::input::EguiWantsInput>,
+) -> bool {
+    !pointer_over_ui(&window, &rects, &egui_wants)
+}
+
 pub struct SidebarPlugin;
 
 impl Plugin for SidebarPlugin {
@@ -34,10 +73,13 @@ impl Plugin for SidebarPlugin {
                 query: String::new(),
                 results: Vec::new(),
                 results_for: String::new(),
+                last_selected: None,
             })
-            .add_systems(Startup, count_categories)
+            .add_systems(Update, count_categories.run_if(resource_changed::<Catalogue>))
+            .add_systems(EguiPrimaryContextPass, draw_load_status)
             .add_systems(Update, toggle_sidebar_key)
             .init_resource::<FontsReady>()
+            .init_resource::<PanelRects>()
             .add_systems(EguiPrimaryContextPass, (draw_sidebar, install_fonts).chain());
     }
 }
@@ -49,6 +91,8 @@ struct SidebarState {
     /// Results for `results_for`, recomputed only when the query changes.
     results: Vec<usize>,
     results_for: String,
+    /// Selection seen last frame, to notice when a new satellite is picked.
+    last_selected: Option<usize>,
 }
 
 const MAX_RESULTS: usize = 8;
@@ -119,6 +163,27 @@ pub fn display(text: &str, size: f32) -> egui::RichText {
         .color(ACCENT)
 }
 
+/// Centred message while satellites load, or if loading failed. Painted
+/// directly (no layout) and in the default font, so it works from frame one.
+fn draw_load_status(mut contexts: EguiContexts, status: Res<LoadStatus>) -> Result {
+    let text = match &*status {
+        LoadStatus::Loading => "Loading satellites…".to_owned(),
+        LoadStatus::Failed(e) => format!("Couldn't load satellites: {e}"),
+        LoadStatus::Ready { .. } => return Ok(()),
+    };
+    let ctx = contexts.ctx_mut()?;
+    let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("load_status")));
+    let colour = if matches!(*status, LoadStatus::Failed(_)) { egui::Color32::from_rgb(255, 120, 100) } else { ACCENT };
+    painter.text(
+        ctx.viewport_rect().center() + egui::vec2(0.0, 120.0),
+        egui::Align2::CENTER_CENTER,
+        text,
+        egui::FontId::proportional(16.0),
+        colour,
+    );
+    Ok(())
+}
+
 fn toggle_sidebar_key(
     keys: Res<ButtonInput<KeyCode>>,
     mut state: ResMut<SidebarState>,
@@ -134,6 +199,7 @@ fn draw_sidebar(
     mut contexts: EguiContexts,
     mut state: ResMut<SidebarState>,
     mut filter: ResMut<ViewFilter>,
+    mut rects: ResMut<PanelRects>,
     mut auto_rotate: ResMut<AutoRotate>,
     mut selection: ResMut<Selection>,
     mut fly_to: ResMut<FlyTo>,
@@ -146,6 +212,16 @@ fn draw_sidebar(
     }
     let ctx = contexts.ctx_mut()?;
     let Some(counts) = counts else { return Ok(()) };
+    let window_width = ctx.viewport_rect().width();
+
+    // On narrow windows there isn't room for both panels: picking a satellite
+    // tucks the sidebar away so its details are visible. Tab or ☰ reopens it.
+    if selection.selected != state.last_selected {
+        if selection.selected.is_some() && layout::is_narrow(window_width) {
+            state.open = false;
+        }
+        state.last_selected = selection.selected;
+    }
     // Panels attach to a Ui covering the window (egui 0.36 API).
     let mut root = egui::Ui::new(
         ctx.clone(),
@@ -162,9 +238,9 @@ fn draw_sidebar(
 
     let mut open = state.open;
     let mut close_clicked = false;
-    egui::Panel::left("sidebar")
+    let shown = egui::Panel::left("sidebar")
         .resizable(false)
-        .exact_size(240.0)
+        .exact_size(layout::sidebar_width(window_width))
         .frame(frame)
         .show_collapsible(&mut root, &mut open, |ui| {
             ui.horizontal(|ui| {
@@ -177,13 +253,17 @@ fn draw_sidebar(
             });
             ui.separator();
 
+            // Scrolls when the window is too short for everything.
+            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             ui.label(display("SEARCH", 11.0));
             ui.add(
                 egui::TextEdit::singleline(&mut state.query)
                     .hint_text("Name, NORAD ID or designator")
                     .desired_width(f32::INFINITY),
             );
-            if state.query != state.results_for {
+            // Recompute when the text changes or new data arrives (a search typed
+            // while loading would otherwise stay empty).
+            if state.query != state.results_for || catalogue.is_changed() {
                 state.results = search::search(&catalogue.0, &state.query, MAX_RESULTS);
                 state.results_for = state.query.clone();
             }
@@ -267,25 +347,42 @@ fn draw_sidebar(
                     ui.label(action);
                 });
             }
+            });
         });
 
+    rects.sidebar = shown.map(|r| r.response.rect);
     state.open = open && !close_clicked;
 
     // When collapsed, leave a small button to bring the sidebar back.
+    rects.open_button = None;
     if !state.open {
-        egui::Area::new(egui::Id::new("sidebar_open"))
+        let area = egui::Area::new(egui::Id::new("sidebar_open"))
             .fixed_pos(egui::pos2(10.0, 10.0))
             .show(ctx, |ui| {
                 if ui.button("☰").on_hover_text("Show sidebar (Tab)").clicked() {
                     state.open = true;
                 }
             });
+        rects.open_button = Some(area.response.rect);
     }
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn panel_rects_cover_their_area_only() {
+        let rects = PanelRects {
+            sidebar: Some(egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(240.0, 600.0))),
+            open_button: None,
+            info: Some(egui::Rect::from_min_max(egui::pos2(720.0, 0.0), egui::pos2(1000.0, 600.0))),
+        };
+        assert!(rects.contains(Vec2::new(100.0, 300.0)), "sidebar");
+        assert!(rects.contains(Vec2::new(800.0, 20.0)), "a link in the info panel");
+        assert!(!rects.contains(Vec2::new(500.0, 300.0)), "the globe between them");
+        assert!(!PanelRects::default().contains(Vec2::new(100.0, 300.0)), "no panels shown");
+    }
+
     use super::*;
 
     fn register(ctx: &egui::Context) {

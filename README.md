@@ -25,6 +25,26 @@ client takes several minutes: Bevy is large.
 To run the parts separately, start `cd backend && go run .` and leave it running,
 then `cd client && cargo run --release` in a second terminal.
 
+### Web version
+
+The same client compiles to WebAssembly and runs in the browser (WebGL2). A GitHub
+Action (`.github/workflows/pages.yml`) builds it on every push to `main` and every 6 hours,
+downloads fresh CelesTrak data once per run, and publishes both to GitHub Pages: no
+server needed, and CelesTrak sees one download per update rather than one per visitor.
+
+To build and try it locally (with the backend's cached data):
+
+```sh
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --version 0.2.130   # must match client/Cargo.lock
+sudo pacman -S binaryen                            # wasm-opt 120+ (older versions break the build)
+./web/build.sh && python3 -m http.server -d web/dist 8000   # then open localhost:8000
+```
+
+On the web, orbit maths runs on one core (browsers only allow threads with headers
+GitHub Pages can't set), which is why updates are spread across frames. The
+download is about 11 MB compressed; Bevy is trimmed to the features the app uses.
+
 Offline: save `https://celestrak.org/NORAD/elements/gp.php?GROUP=active&FORMAT=json`
 once and run `cargo run --release -- path/to/active.json`.
 
@@ -36,9 +56,11 @@ Colours: cyan (#00FFFF) = crewed stations (ISS, Tiangong) with their orbit drawn
 
 Running SGP4 for ~12,000 satellites every frame wastes CPU. Instead the client:
 
-1. runs SGP4 for everything **once a second**, split across all cores with `rayon`;
-2. each frame, moves every dot along its velocity (`position + velocity × Δt`),
-   which is accurate to well under 1 km over one second (see the unit test);
+1. re-runs SGP4 for a slice of the satellites each frame, so every satellite is
+   refreshed about twice a second and no single frame does the whole ~6 ms job
+   (in parallel with `rayon` on desktop, on one core on the web);
+2. each frame, moves every dot along its velocity from its own last update
+   (`position + velocity × Δt`), accurate to well under 1 km (see the unit test);
 3. draws all dots with one shared mesh and material so Bevy batches them.
 
 The backend means visitors never hit CelesTrak directly; it refreshes at most every
@@ -47,13 +69,14 @@ The backend means visitors never hit CelesTrak directly; it refreshes at most ev
 ## Code layout (client)
 
 - `orbit.rs`: pure orbit maths, no Bevy, unit-tested
-- `source.rs`: where data comes from (`SatelliteSource` trait: backend, file, or test fixture)
+- `source.rs`: where data comes from (backend, file, or files next to the web page), loaded in the background
 - `satellites.rs`: Bevy plugin for snapshots and moving the dots
 - `earth.rs`: hologram Earth (coastlines, grid, sidereal rotation)
 - `camera.rs`: orbit camera controls (drag, throw momentum, auto-rotate)
 - `picking.rs`: pure screen-space picking maths (nearest dot, Earth occlusion, click vs drag)
 - `selection.rs`: hover and click selection, rings, labels, selected orbit
 - `info_panel.rs`: details panel for the selected satellite
+- `layout.rs`: responsive panel sizing (side panels on wide windows, bottom sheet on narrow ones)
 - `catalog.rs`: SATCAT records (launch date, owner, type, size) joined by NORAD ID
 - `search.rs`: ranked search by name, NORAD ID or designator
 - `links.rs`: "find out more" links (Heavens-Above, N2YO, In-The-Sky.org) built only from the NORAD ID

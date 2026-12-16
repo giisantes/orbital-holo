@@ -7,15 +7,34 @@ repository = "https://github.com/giisantes/orbital-holo"
 edition = "2024"
 
 [dependencies]
-bevy = "0.19.1"
-bevy_egui = "0.42"
+# Only what the app uses: 3D rendering, bloom/tonemapping, gizmos and the
+# window. Skipping Bevy's defaults (audio, glTF, animation, scenes, Bevy UI,
+# picking, gamepads, text) cuts compile time and the web download a lot.
+bevy = { version = "0.19.1", default-features = false, features = [
+    "std", "async_executor", "multi_threaded", "bevy_asset", "bevy_log",
+    "bevy_winit", "bevy_window", "x11", "wayland", "webgl2",
+    "bevy_render", "bevy_core_pipeline", "bevy_pbr", "bevy_post_process",
+    "bevy_gizmos", "bevy_gizmos_render", "bevy_camera", "bevy_color",
+    "bevy_image", "bevy_mesh", "bevy_shader", "bevy_material", "bevy_light",
+    "tonemapping_luts", "ktx2", "zstd_rust",
+] }
+# egui draws its own text; clipboard for the search box, links open in the browser.
+bevy_egui = { version = "0.42", default-features = false, features = [
+    "render", "default_fonts", "open_url", "manage_clipboard",
+] }
 chrono = { version = "0.4.46", default-features = false, features = ["clock", "std"] }
-rayon = "1.12.0"
+ehttp = "0.8.0"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 sgp4 = "2.4.0"
-thiserror = "2.0.21"
-ureq = { version = "3.6.0", features = ["json"] }
+
+# Desktop only: browsers only allow threads with headers GitHub Pages can't set.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+rayon = "1.12.0"
+
+# Web: chrono needs wasmbind to read the browser's clock.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+chrono = { version = "0.4.46", default-features = false, features = ["std", "clock", "wasmbind"] }
 
 # Bevy is slow to compile in debug; optimise dependencies but keep our code fast to rebuild.
 [profile.dev]
