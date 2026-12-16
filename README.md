@@ -71,7 +71,8 @@ Greenwich Mean Sidereal Time each frame: one transform instead of thousands.
 
 - Orbital elements: [CelesTrak](https://celestrak.org)
 - Coastlines: [Natural Earth](https://www.naturalearthdata.com) 1:50m (public domain)
+- Font: [Orbitron](https://github.com/theleagueof/orbitron) by The League of Moveable Type (SIL Open Font License 1.1, `client/assets/fonts/OFL.txt`)
 
 ## Licence
 
-Code is MIT licensed (see `LICENSE`). Orbital data comes from CelesTrak and is not covered by this licence.
+Code is MIT licensed (see `LICENSE`). Orbital data comes from CelesTrak and is not covered by this licence. The bundled Orbitron font is under the SIL Open Font License.

@@ -10,6 +10,11 @@ use bevy_egui::{EguiContexts, EguiPlugin, EguiPrimaryContextPass, egui};
 use crate::orbit::Category;
 use crate::satellites::{Catalogue, ViewFilter};
 
+/// Orbitron (SIL Open Font License, see assets/fonts/OFL.txt). Embedded so the
+/// app ships as one binary. Used for headings only: it gets hard to read small.
+const ORBITRON: &[u8] = include_bytes!("../assets/fonts/Orbitron.ttf");
+const DISPLAY_FONT: &str = "orbitron";
+
 const ACCENT: egui::Color32 = egui::Color32::from_rgb(0x00, 0xFF, 0xFF);
 const PANEL_BG: egui::Color32 = egui::Color32::from_rgba_premultiplied(0, 12, 18, 225);
 
@@ -21,7 +26,7 @@ impl Plugin for SidebarPlugin {
             .insert_resource(SidebarState { open: true })
             .add_systems(Startup, count_categories)
             .add_systems(Update, toggle_sidebar_key)
-            .add_systems(EguiPrimaryContextPass, draw_sidebar);
+            .add_systems(EguiPrimaryContextPass, (install_fonts, draw_sidebar).chain());
     }
 }
 
@@ -50,6 +55,32 @@ fn count_categories(mut commands: Commands, catalogue: Res<Catalogue>) {
         }
     }
     commands.insert_resource(c);
+}
+
+/// Registers Orbitron as a named font family, once, on the first UI frame.
+fn install_fonts(mut contexts: EguiContexts, mut done: Local<bool>) -> Result {
+    if *done {
+        return Ok(());
+    }
+    let mut fonts = egui::FontDefinitions::default();
+    fonts.font_data.insert(
+        DISPLAY_FONT.to_owned(),
+        std::sync::Arc::new(egui::FontData::from_static(ORBITRON)),
+    );
+    fonts
+        .families
+        .insert(egui::FontFamily::Name(DISPLAY_FONT.into()), vec![DISPLAY_FONT.to_owned()]);
+    contexts.ctx_mut()?.set_fonts(fonts);
+    *done = true;
+    Ok(())
+}
+
+/// Heading-style text in Orbitron.
+fn display(text: &str, size: f32) -> egui::RichText {
+    egui::RichText::new(text)
+        .family(egui::FontFamily::Name(DISPLAY_FONT.into()))
+        .size(size)
+        .color(ACCENT)
 }
 
 fn toggle_sidebar_key(
@@ -93,7 +124,7 @@ fn draw_sidebar(
         .frame(frame)
         .show_collapsible(&mut root, &mut open, |ui| {
             ui.horizontal(|ui| {
-                ui.heading(egui::RichText::new("ORBITAL HOLO").color(ACCENT).strong());
+                ui.label(display("ORBITAL HOLO", 18.0));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui.button("◀").on_hover_text("Hide sidebar (Tab)").clicked() {
                         close_clicked = true;
@@ -102,7 +133,7 @@ fn draw_sidebar(
             });
             ui.separator();
 
-            ui.label(egui::RichText::new("LAYERS").small().color(ACCENT));
+            ui.label(display("LAYERS", 11.0));
             ui.checkbox(
                 &mut filter.show_station_paths,
                 format!("Space station orbits ({})", counts.station),
@@ -123,7 +154,7 @@ fn draw_sidebar(
             ui.label(egui::RichText::new(format!("Showing {visible} satellites")).weak());
 
             ui.add_space(12.0);
-            ui.label(egui::RichText::new("CONTROLS").small().color(ACCENT));
+            ui.label(display("CONTROLS", 11.0));
             for (key, action) in [
                 ("Drag", "Rotate"),
                 ("Scroll", "Zoom"),
