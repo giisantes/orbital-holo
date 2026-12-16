@@ -25,35 +25,30 @@ use bevy::{
 };
 
 fn main() {
-    let source = source::from_arg(std::env::args().nth(1));
-    let sats = match source::load_satellites(source.as_ref()) {
-        Ok(s) => s,
-        Err(e) => {
-            eprintln!("Could not load satellites: {e}\nIs the backend running on 127.0.0.1:8787? (cd backend && go run .)\nCheck with: curl -s 127.0.0.1:8787/api/gp | head -c 200");
-            std::process::exit(1);
-        }
-    };
-    println!("Loaded {} satellites", sats.len());
-    // The catalogue only adds detail, so carry on without it if it's unavailable
-    // (e.g. the backend is still downloading it on first run).
-    let satcat = match source.load_satcat() {
-        Ok(records) => catalog::Satcat::from_records(records),
-        Err(e) => {
-            eprintln!("Catalogue unavailable, details will show as unknown: {e}");
-            catalog::Satcat::default()
-        }
-    };
-    println!("Loaded {} catalogue records", satcat.len());
+    // Desktop: backend URL or file from the command line. Web: files published
+    // next to the page. Either way the data loads in the background.
+    #[cfg(not(target_arch = "wasm32"))]
+    let source = source::DataSource::from_arg(std::env::args().nth(1));
+    #[cfg(target_arch = "wasm32")]
+    let source = source::DataSource::web();
 
     App::new()
         .add_plugins(DefaultPlugins.set(WindowPlugin {
-            primary_window: Some(Window { title: "Orbital Holo".into(), ..default() }),
+            primary_window: Some(Window {
+                title: "Orbital Holo".into(),
+                // Web: draw into the page's <canvas id="bevy">, sized to its container,
+                // and keep keys like Tab and Space from scrolling the page.
+                canvas: Some("#bevy".into()),
+                fit_canvas_to_parent: true,
+                prevent_default_event_handling: true,
+                ..default()
+            }),
             ..default()
         }))
         .add_plugins((
             camera::OrbitCameraPlugin,
             earth::EarthPlugin,
-            satellites::SatellitesPlugin::new(sats, satcat),
+            satellites::SatellitesPlugin::new(source),
             sidebar::SidebarPlugin,
             selection::SelectionPlugin,
             info_panel::InfoPanelPlugin,

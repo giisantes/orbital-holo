@@ -12,7 +12,7 @@ use crate::layout;
 use crate::search;
 use crate::selection::Selection;
 use crate::orbit::Category;
-use crate::satellites::{Catalogue, ViewFilter};
+use crate::satellites::{Catalogue, LoadStatus, ViewFilter};
 
 /// Orbitron for headings (it gets hard to read small) and Exo 2 for body text.
 /// Both SIL Open Font License (see assets/fonts/OFL-*.txt), embedded so the app
@@ -75,7 +75,8 @@ impl Plugin for SidebarPlugin {
                 results_for: String::new(),
                 last_selected: None,
             })
-            .add_systems(Startup, count_categories)
+            .add_systems(Update, count_categories.run_if(resource_changed::<Catalogue>))
+            .add_systems(EguiPrimaryContextPass, draw_load_status)
             .add_systems(Update, toggle_sidebar_key)
             .init_resource::<FontsReady>()
             .init_resource::<PanelRects>()
@@ -160,6 +161,27 @@ pub fn display(text: &str, size: f32) -> egui::RichText {
         .family(egui::FontFamily::Name(DISPLAY_FONT.into()))
         .size(size)
         .color(ACCENT)
+}
+
+/// Centred message while satellites load, or if loading failed. Painted
+/// directly (no layout) and in the default font, so it works from frame one.
+fn draw_load_status(mut contexts: EguiContexts, status: Res<LoadStatus>) -> Result {
+    let text = match &*status {
+        LoadStatus::Loading => "Loading satellites…".to_owned(),
+        LoadStatus::Failed(e) => format!("Couldn't load satellites: {e}"),
+        LoadStatus::Ready { .. } => return Ok(()),
+    };
+    let ctx = contexts.ctx_mut()?;
+    let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("load_status")));
+    let colour = if matches!(*status, LoadStatus::Failed(_)) { egui::Color32::from_rgb(255, 120, 100) } else { ACCENT };
+    painter.text(
+        ctx.viewport_rect().center() + egui::vec2(0.0, 120.0),
+        egui::Align2::CENTER_CENTER,
+        text,
+        egui::FontId::proportional(16.0),
+        colour,
+    );
+    Ok(())
 }
 
 fn toggle_sidebar_key(

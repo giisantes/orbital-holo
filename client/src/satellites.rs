@@ -6,16 +6,16 @@
 //! have their orbit drawn; Starlink (`S`) and other mega-constellations (`C`) are hidden until toggled;
 //! `H` hides every satellite at once.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use bevy::prelude::*;
 use bevy_egui::input::egui_wants_any_keyboard_input;
 use chrono::Utc;
 
 use crate::catalog::Satcat;
+use crate::source::{self, DataSource, LoadResult};
 use crate::orbit::{self, Category, Satellite, State};
 
-const SNAPSHOT_INTERVAL_SECS: f32 = 1.0;
 pub const ORBIT_PATH_SAMPLES: usize = 180;
 pub const ORBIT_PATH_REFRESH_SECS: f32 = 10.0;
 
@@ -28,32 +28,31 @@ const MEGA_COLOUR: LinearRgba = LinearRgba::rgb(0.15, 0.35, 0.5);
 const STATION_PATH_COLOUR: Color = Color::srgba(0.0, 1.0, 1.0, 0.6);
 
 pub struct SatellitesPlugin {
-    // Arc so the plugin can hand the data to the app without cloning 10k+ items.
-    sats: Arc<Vec<Satellite>>,
-    satcat: Arc<Satcat>,
+    source: DataSource,
 }
 
 impl SatellitesPlugin {
-    pub fn new(sats: Vec<Satellite>, satcat: Satcat) -> Self {
-        Self { sats: Arc::new(sats), satcat: Arc::new(satcat) }
+    pub fn new(source: DataSource) -> Self {
+        Self { source }
     }
 }
 
 impl Plugin for SatellitesPlugin {
     fn build(&self, app: &mut App) {
-        app.insert_resource(Catalogue(self.sats.clone()))
-            .insert_resource(SatcatIndex(self.satcat.clone()))
+        // Start empty; `install_data` swaps in the real data when it arrives.
+        app.insert_resource(Catalogue(Arc::new(Vec::new())))
+            .insert_resource(SatcatIndex(Arc::new(Satcat::default())))
             .insert_resource(Snapshot::default())
-            .insert_resource(SnapshotTimer(Timer::from_seconds(
-                SNAPSHOT_INTERVAL_SECS,
-                TimerMode::Repeating,
-            )))
+            .insert_resource(LoadStatus::Loading)
+            .insert_resource(Inbox::default())
+            .insert_resource(Source(self.source.clone()))
             .insert_resource(ViewFilter::default())
             .insert_resource(OrbitPaths::default())
-            .add_systems(Startup, (take_snapshot, spawn_dots).chain())
+            .add_systems(Startup, start_loading)
             .add_systems(
                 Update,
                 (
+                    install_data,
                     // Don't toggle layers while the user is typing in the sidebar.
                     toggle_filter.run_if(not(egui_wants_any_keyboard_input)),
                     refresh_snapshot,
@@ -73,16 +72,54 @@ pub struct Catalogue(pub Arc<Vec<Satellite>>);
 #[derive(Resource)]
 pub struct SatcatIndex(pub Arc<Satcat>);
 
-/// SGP4 results for every satellite at one moment.
+/// Where the data comes from (set once at startup).
+#[derive(Resource)]
+struct Source(DataSource);
+
+/// Background loads drop their result here; `install_data` picks it up.
+#[derive(Resource, Default, Clone)]
+struct Inbox(Arc<Mutex<Option<LoadResult>>>);
+
+/// Shown to the user while loading, or if loading fails.
+#[derive(Resource, Debug, PartialEq)]
+pub enum LoadStatus {
+    Loading,
+    Ready { warning: Option<String> },
+    Failed(String),
+}
+
+/// Latest SGP4 result for each satellite and when (app time) it was taken.
+/// Satellites are refreshed a slice at a time across frames; in between,
+/// each dot is moved along its velocity from its own timestamp.
 #[derive(Resource, Default)]
 pub struct Snapshot {
     pub states: Vec<Option<State>>,
-    /// `Time::elapsed_secs_f64` when the snapshot was taken.
-    pub taken_at: f64,
+    pub taken_at: Vec<f64>,
+    cursor: usize,
 }
 
-#[derive(Resource)]
-struct SnapshotTimer(Timer);
+impl Snapshot {
+    /// Estimated position (km, TEME) of satellite `i` at app time `now`.
+    pub fn position_km(&self, i: usize, now: f64) -> Option<[f64; 3]> {
+        let state = self.states.get(i).copied().flatten()?;
+        Some(state.extrapolate(now - self.taken_at[i]))
+    }
+}
+
+/// Every satellite is refreshed once per this many frames (~0.5 s at 60 fps).
+/// Spreading the work keeps every frame equally cheap, which matters on the
+/// web where it runs on one core.
+const SWEEP_FRAMES: usize = 30;
+
+/// The next `ceil(len / frames)` indices after `cursor`, wrapping around.
+fn next_slice(cursor: usize, len: usize, frames: usize) -> (std::ops::Range<usize>, usize) {
+    if len == 0 {
+        return (0..0, 0);
+    }
+    let start = cursor % len;
+    let end = (start + len.div_ceil(frames.max(1))).min(len);
+    (start..end, if end == len { 0 } else { end })
+}
 
 /// What the user has chosen to see. Starts uncluttered: constellations
 /// hidden, everything else shown. `show_satellites` is a master switch that
@@ -137,21 +174,71 @@ struct OrbitPaths {
 #[derive(Component)]
 pub struct SatelliteDot(pub usize);
 
-fn take_snapshot(catalogue: Res<Catalogue>, time: Res<Time>, mut snap: ResMut<Snapshot>) {
-    let now = Utc::now().naive_utc();
-    snap.states = orbit::propagate_all(&catalogue.0, &now);
-    snap.taken_at = time.elapsed_secs_f64();
+fn start_loading(source: Res<Source>, inbox: Res<Inbox>) {
+    let slot = inbox.0.clone();
+    source::start(source.0.clone(), move |result| {
+        *slot.lock().unwrap() = Some(result);
+    });
 }
 
-fn refresh_snapshot(
-    catalogue: Res<Catalogue>,
+/// When a load finishes: swap in the new data, respawn the dots, and take a
+/// full snapshot so every dot starts in the right place.
+fn install_data(
+    mut commands: Commands,
+    inbox: Res<Inbox>,
     time: Res<Time>,
-    mut timer: ResMut<SnapshotTimer>,
-    snap: ResMut<Snapshot>,
+    mut status: ResMut<LoadStatus>,
+    mut catalogue: ResMut<Catalogue>,
+    mut satcat: ResMut<SatcatIndex>,
+    mut snap: ResMut<Snapshot>,
+    old_dots: Query<Entity, With<SatelliteDot>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut paths: ResMut<OrbitPaths>,
 ) {
-    if timer.0.tick(time.delta()).just_finished() {
-        take_snapshot(catalogue, time, snap);
+    let Some(result) = inbox.0.lock().unwrap().take() else { return };
+    let loaded = match result {
+        Ok(l) => l,
+        Err(e) => {
+            error!("Couldn't load satellites: {e}");
+            *status = LoadStatus::Failed(e);
+            return;
+        }
+    };
+    for e in &old_dots {
+        commands.entity(e).despawn();
     }
+    info!("Loaded {} satellites, {} catalogue records", loaded.sats.len(), loaded.satcat.len());
+    if let Some(w) = &loaded.warning {
+        warn!("{w}");
+    }
+    catalogue.0 = Arc::new(loaded.sats);
+    satcat.0 = Arc::new(loaded.satcat);
+    let now = Utc::now().naive_utc();
+    *snap = Snapshot {
+        states: orbit::propagate_range(&catalogue.0, 0..catalogue.0.len(), &now),
+        taken_at: vec![time.elapsed_secs_f64(); catalogue.0.len()],
+        cursor: 0,
+    };
+    spawn_dots(&mut commands, &catalogue.0, &mut meshes, &mut materials);
+    paths.paths.clear();
+    *status = LoadStatus::Ready { warning: loaded.warning };
+}
+
+fn refresh_snapshot(catalogue: Res<Catalogue>, time: Res<Time>, mut snap: ResMut<Snapshot>) {
+    let n = catalogue.0.len();
+    if snap.states.len() != n {
+        return;
+    }
+    let (range, next) = next_slice(snap.cursor, n, SWEEP_FRAMES);
+    let now = Utc::now().naive_utc();
+    let fresh = orbit::propagate_range(&catalogue.0, range.clone(), &now);
+    let t = time.elapsed_secs_f64();
+    for (i, state) in range.zip(fresh) {
+        snap.states[i] = state;
+        snap.taken_at[i] = t;
+    }
+    snap.cursor = next;
 }
 
 fn toggle_filter(keys: Res<ButtonInput<KeyCode>>, mut filter: ResMut<ViewFilter>) {
@@ -185,17 +272,16 @@ fn style(
 }
 
 fn spawn_dots(
-    mut commands: Commands,
-    catalogue: Res<Catalogue>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
+    commands: &mut Commands,
+    sats: &[Satellite],
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
 ) {
-    let station = style(0.12, STATION_COLOUR, &mut meshes, &mut materials);
-    let other = style(0.03, OTHER_COLOUR, &mut meshes, &mut materials);
-    let mega = style(0.02, MEGA_COLOUR, &mut meshes, &mut materials);
+    let station = style(0.12, STATION_COLOUR, meshes, materials);
+    let other = style(0.03, OTHER_COLOUR, meshes, materials);
+    let mega = style(0.02, MEGA_COLOUR, meshes, materials);
 
-    let dots: Vec<_> = catalogue
-        .0
+    let dots: Vec<_> = sats
         .iter()
         .enumerate()
         .map(|(i, sat)| {
@@ -223,14 +309,13 @@ pub fn move_dots(
     filter: Res<ViewFilter>,
     mut dots: Query<(&SatelliteDot, &mut Transform, &mut Visibility)>,
 ) {
-    let dt = time.elapsed_secs_f64() - snap.taken_at;
+    let now = time.elapsed_secs_f64();
     // Parallel query: each dot is independent.
     dots.par_iter_mut().for_each(|(dot, mut transform, mut vis)| {
-        let state = snap.states.get(dot.0).copied().flatten();
-        let wanted = filter.shows(catalogue.0[dot.0].category);
-        match state {
-            Some(state) if wanted => {
-                transform.translation = Vec3::from(orbit::teme_to_render(state.extrapolate(dt)));
+        let Some(sat) = catalogue.0.get(dot.0) else { return };
+        match snap.position_km(dot.0, now) {
+            Some(position) if filter.shows(sat.category) => {
+                transform.translation = Vec3::from(orbit::teme_to_render(position));
                 vis.set_if_neq(Visibility::Inherited);
             }
             _ => {
@@ -268,6 +353,24 @@ fn draw_orbit_paths(paths: Res<OrbitPaths>, filter: Res<ViewFilter>, mut gizmos:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn slices_cover_every_satellite_once_per_sweep() {
+        for len in [0usize, 1, 7, 29, 30, 31, 17_000] {
+            let mut seen = vec![0u32; len];
+            let mut cursor = 0;
+            for _ in 0..SWEEP_FRAMES {
+                let (range, next) = next_slice(cursor, len, SWEEP_FRAMES);
+                for i in range {
+                    seen[i] += 1;
+                }
+                cursor = next;
+            }
+            assert!(seen.iter().all(|&n| n >= 1), "len {len}: some satellites never refreshed");
+            let per_frame = len.div_ceil(SWEEP_FRAMES);
+            assert!(next_slice(0, len, SWEEP_FRAMES).0.len() <= per_frame.max(0));
+        }
+    }
 
     #[test]
     fn filter_toggles_starlink_independently() {

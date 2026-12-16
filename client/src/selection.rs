@@ -28,6 +28,7 @@ impl Plugin for SelectionPlugin {
         app.init_resource::<Selection>()
             .init_resource::<PressStart>()
             .init_resource::<SelectedPath>()
+            .add_systems(Update, reset_on_new_data.run_if(resource_changed::<Catalogue>))
             .add_systems(
                 Update,
                 (
@@ -116,6 +117,11 @@ fn handle_click(
             }
         }
     }
+}
+
+/// Indices refer to the old catalogue once new data is installed.
+fn reset_on_new_data(mut selection: ResMut<Selection>) {
+    *selection = Selection::default();
 }
 
 fn clear_on_escape(keys: Res<ButtonInput<KeyCode>>, mut selection: ResMut<Selection>) {

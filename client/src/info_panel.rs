@@ -41,11 +41,8 @@ fn draw_info_panel(
     let sat = &catalogue.0[index];
     let record = satcat.0.get(sat.norad_id);
     let now = Utc::now().naive_utc();
-    let live = snapshot.states.get(index).copied().flatten().map(|state| {
-        let dt = time.elapsed_secs_f64() - snapshot.taken_at;
-        let position = state.extrapolate(dt);
-        (orbit::subpoint(position, &now), state.speed_kms())
-    });
+    let live = snapshot.states.get(index).copied().flatten().zip(snapshot.position_km(index, time.elapsed_secs_f64()))
+        .map(|(state, position)| (orbit::subpoint(position, &now), state.speed_kms()));
 
     // Lay out only in the space the sidebar leaves, so the panels never overlap.
     let mut space = ctx.viewport_rect();

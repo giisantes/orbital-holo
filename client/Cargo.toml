@@ -10,12 +10,12 @@ edition = "2024"
 bevy = "0.19.1"
 bevy_egui = "0.42"
 chrono = { version = "0.4.46", default-features = false, features = ["clock", "std"] }
+ehttp = "0.8.0"
 rayon = "1.12.0"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 sgp4 = "2.4.0"
 thiserror = "2.0.21"
-ureq = { version = "3.6.0", features = ["json"] }
 
 # Bevy is slow to compile in debug; optimise dependencies but keep our code fast to rebuild.
 [profile.dev]
