@@ -1,0 +1,23 @@
+[package]
+name = "orbital-holo"
+version = "0.1.0"
+description = "Real-time 3D satellite tracker: hologram globe with live SGP4 orbits"
+license = "MIT"
+repository = "https://github.com/giisantes/orbital-holo"
+edition = "2024"
+
+[dependencies]
+bevy = "0.19.1"
+chrono = { version = "0.4.46", default-features = false, features = ["clock", "std"] }
+rayon = "1.12.0"
+serde_json = "1.0.157"
+sgp4 = "2.4.0"
+thiserror = "2.0.21"
+ureq = { version = "3.6.0", features = ["json"] }
+
+# Bevy is slow to compile in debug; optimise dependencies but keep our code fast to rebuild.
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
