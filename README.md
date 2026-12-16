@@ -28,7 +28,7 @@ then `cd client && cargo run --release` in a second terminal.
 Offline: save `https://celestrak.org/NORAD/elements/gp.php?GROUP=active&FORMAT=json`
 once and run `cargo run --release -- path/to/active.json`.
 
-Controls: left-drag to rotate, scroll to zoom, `S` to show/hide Starlink, `C` to show/hide other mega-constellations (OneWeb, Kuiper, Qianfan).
+Controls: left-drag to rotate, scroll to zoom, `S` to show/hide Starlink, `C` to show/hide other mega-constellations (OneWeb, Kuiper, Qianfan), `Tab` to show/hide the sidebar. The sidebar has the same layer toggles as checkboxes, plus one for the space station orbit paths.
 
 Colours: cyan (#00FFFF) = crewed stations (ISS, Tiangong) with their orbit drawn, amber = other satellites, dim blue = mega-constellations.
 
@@ -51,6 +51,7 @@ The backend means visitors never hit CelesTrak directly; it refreshes at most ev
 - `satellites.rs`: Bevy plugin for snapshots and moving the dots
 - `earth.rs`: hologram Earth (coastlines, grid, sidereal rotation)
 - `camera.rs`: orbit camera controls
+- `sidebar.rs`: collapsible sidebar (egui) with layer toggles
 
 ## Roadmap
 

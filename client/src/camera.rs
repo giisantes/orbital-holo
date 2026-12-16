@@ -4,12 +4,14 @@ use bevy::{
     input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll},
     prelude::*,
 };
+use bevy_egui::input::egui_wants_any_pointer_input;
 
 pub struct OrbitCameraPlugin;
 
 impl Plugin for OrbitCameraPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, orbit_camera);
+        // Dragging or scrolling over the sidebar shouldn't spin the globe.
+        app.add_systems(Update, orbit_camera.run_if(not(egui_wants_any_pointer_input)));
     }
 }
 

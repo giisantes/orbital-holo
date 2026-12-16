@@ -1,5 +1,6 @@
 //! A glowing hologram-style globe with every active satellite
-//! moving in real time. Drag to rotate, scroll to zoom, S toggles Starlink, C toggles OneWeb/Kuiper/Qianfan.
+//! moving in real time. Drag to rotate, scroll to zoom, S toggles Starlink, C toggles OneWeb/Kuiper/Qianfan,
+//! Tab shows or hides the sidebar.
 //!
 //! Usage: `cargo run --release [-- <backend URL | path/to/gp.json>]`
 
@@ -7,6 +8,7 @@ mod camera;
 mod earth;
 mod orbit;
 mod satellites;
+mod sidebar;
 mod source;
 
 use bevy::{
@@ -35,6 +37,7 @@ fn main() {
             camera::OrbitCameraPlugin,
             earth::EarthPlugin,
             satellites::SatellitesPlugin::new(sats),
+            sidebar::SidebarPlugin,
         ))
         .add_systems(Startup, setup_camera)
         .run();

@@ -8,6 +8,7 @@
 use std::sync::Arc;
 
 use bevy::prelude::*;
+use bevy_egui::input::egui_wants_any_keyboard_input;
 use chrono::Utc;
 
 use crate::orbit::{self, Category, Satellite, State};
@@ -49,7 +50,8 @@ impl Plugin for SatellitesPlugin {
             .add_systems(
                 Update,
                 (
-                    toggle_filter,
+                    // Don't toggle layers while the user is typing in the sidebar.
+                    toggle_filter.run_if(not(egui_wants_any_keyboard_input)),
                     refresh_snapshot,
                     move_dots,
                     refresh_orbit_paths,
@@ -74,15 +76,23 @@ pub struct Snapshot {
 #[derive(Resource)]
 struct SnapshotTimer(Timer);
 
-/// What the user has chosen to see. Starts uncluttered (both flags false).
-#[derive(Resource, Default)]
+/// What the user has chosen to see. Starts uncluttered: constellations
+/// hidden, station orbit paths shown.
+#[derive(Resource)]
 pub struct ViewFilter {
     pub show_starlink: bool,
     pub show_mega_constellations: bool,
+    pub show_station_paths: bool,
+}
+
+impl Default for ViewFilter {
+    fn default() -> Self {
+        Self { show_starlink: false, show_mega_constellations: false, show_station_paths: true }
+    }
 }
 
 impl ViewFilter {
-    fn shows(&self, category: Category) -> bool {
+    pub fn shows(&self, category: Category) -> bool {
         match category {
             Category::Starlink => self.show_starlink,
             Category::MegaConstellation => self.show_mega_constellations,
@@ -228,7 +238,10 @@ fn refresh_orbit_paths(time: Res<Time>, catalogue: Res<Catalogue>, mut paths: Re
         .collect();
 }
 
-fn draw_orbit_paths(paths: Res<OrbitPaths>, mut gizmos: Gizmos) {
+fn draw_orbit_paths(paths: Res<OrbitPaths>, filter: Res<ViewFilter>, mut gizmos: Gizmos) {
+    if !filter.show_station_paths {
+        return;
+    }
     for path in &paths.paths {
         gizmos.linestrip(path.iter().copied(), STATION_PATH_COLOUR);
     }
