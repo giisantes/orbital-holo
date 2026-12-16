@@ -69,7 +69,14 @@ func fetch(ctx context.Context, group string) ([]byte, error) {
 	return b, nil
 }
 
-func refresher(ctx context.Context, c *cache, group, diskPath string, every time.Duration) {
+// refresher downloads fresh data every `every`. `wait` delays the first
+// download, so restarting the backend doesn't re-fetch data it already has.
+func refresher(ctx context.Context, c *cache, group, diskPath string, every, wait time.Duration) {
+	select {
+	case <-ctx.Done():
+		return
+	case <-time.After(wait):
+	}
 	for {
 		if b, err := fetch(ctx, group); err != nil {
 			log.Printf("refresh failed (keeping old data): %v", err)
@@ -104,12 +111,18 @@ func main() {
 	diskPath := filepath.Join(*dir, *group+".json")
 
 	c := &cache{}
-	// Serve the last saved copy straight away, then refresh in the background.
-	if b, err := os.ReadFile(diskPath); err == nil && json.Valid(b) {
-		c.set(b)
-		log.Printf("loaded disk cache %s", diskPath)
+	// Serve the last saved copy straight away. If it's younger than the refresh
+	// interval, wait out the remainder before downloading again: CelesTrak
+	// answers 403 to repeat downloads within its ~2h update cycle.
+	var wait time.Duration
+	if info, err := os.Stat(diskPath); err == nil {
+		if b, err := os.ReadFile(diskPath); err == nil && json.Valid(b) {
+			c.set(b)
+			wait = max(0, *every-time.Since(info.ModTime()))
+			log.Printf("loaded disk cache %s (next download in %s)", diskPath, wait.Round(time.Minute))
+		}
 	}
-	go refresher(context.Background(), c, *group, diskPath, *every)
+	go refresher(context.Background(), c, *group, diskPath, *every, wait)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/gp", func(w http.ResponseWriter, r *http.Request) {
