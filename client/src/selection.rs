@@ -1,7 +1,7 @@
 //! Hover and click selection of satellites.
 //!
 //! - Hovering shows the satellite's name by the cursor.
-//! - A click (press and release without dragging) selects the dot under the
+//! - A click or tap (press and release without dragging) selects the dot under the
 //!   cursor: it gets a ring, a label and its orbit drawn. Clicking empty space
 //!   or pressing Esc clears the selection. Drags and throws never select.
 
@@ -69,6 +69,25 @@ fn earth_radius() -> f32 {
     (EARTH_RADIUS_KM / KM_PER_UNIT) as f32
 }
 
+/// The visible, unobstructed dot within `radius_px` of a screen position.
+fn pick_at(
+    camera: &Camera,
+    cam_tf: &GlobalTransform,
+    dots: &Query<(&SatelliteDot, &Transform, &Visibility)>,
+    pos: Vec2,
+    radius_px: f32,
+) -> Option<usize> {
+    let eye = cam_tf.translation();
+    let r = earth_radius();
+    let candidates = dots.iter().filter_map(|(dot, tf, vis)| {
+        if *vis == Visibility::Hidden || picking::hidden_behind_sphere(eye, tf.translation, r) {
+            return None;
+        }
+        camera.world_to_viewport(cam_tf, tf.translation).ok().map(|p| (dot.0, p))
+    });
+    picking::nearest_on_screen(candidates, pos, radius_px)
+}
+
 /// Finds the visible, unobstructed dot nearest the cursor, if any.
 fn update_hover(
     window: Single<&Window, With<PrimaryWindow>>,
@@ -81,15 +100,7 @@ fn update_hover(
     let (camera, cam_tf) = *camera;
     selection.hovered = match window.cursor_position() {
         Some(cursor) if !pointer_over_ui(&window, &rects, &egui_wants) => {
-            let eye = cam_tf.translation();
-            let r = earth_radius();
-            let candidates = dots.iter().filter_map(|(dot, tf, vis)| {
-                if *vis == Visibility::Hidden || picking::hidden_behind_sphere(eye, tf.translation, r) {
-                    return None;
-                }
-                camera.world_to_viewport(cam_tf, tf.translation).ok().map(|p| (dot.0, p))
-            });
-            picking::nearest_on_screen(candidates, cursor, picking::PICK_RADIUS_PX)
+            pick_at(camera, cam_tf, &dots, cursor, picking::PICK_RADIUS_PX)
         }
         _ => None,
     };
@@ -97,6 +108,9 @@ fn update_hover(
 
 fn handle_click(
     window: Single<&Window, With<PrimaryWindow>>,
+    camera: Single<(&Camera, &GlobalTransform), With<OrbitCamera>>,
+    dots: Query<(&SatelliteDot, &Transform, &Visibility)>,
+    touches: Res<Touches>,
     buttons: Res<ButtonInput<MouseButton>>,
     egui_wants: Res<bevy_egui::input::EguiWantsInput>,
     rects: Res<PanelRects>,
@@ -116,6 +130,17 @@ fn handle_click(
                 selection.selected = selection.hovered;
             }
         }
+    }
+
+    // Taps: a touch that barely moved selects what's under the finger (or
+    // clears the selection on empty space), like a click. Touches have no
+    // hover, so pick at the tap position directly, a little more generously.
+    for t in touches.iter_just_released() {
+        if rects.contains(t.start_position()) || !crate::touch::is_tap(t.start_position(), t.position()) {
+            continue;
+        }
+        let (camera, cam_tf) = *camera;
+        selection.selected = pick_at(camera, cam_tf, &dots, t.position(), crate::touch::TAP_PICK_RADIUS_PX);
     }
 }
 

@@ -68,7 +68,7 @@ fn draw_info_panel(
         ui.horizontal(|ui| {
             ui.add(egui::Label::new(display(&sat.name, 15.0)).wrap());
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                close = ui.button("✕").on_hover_text("Close (Esc)").clicked();
+                close = ui.button("×").on_hover_text("Close (Esc)").clicked();
             });
         });
         ui.separator();

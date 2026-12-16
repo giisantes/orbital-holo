@@ -6,6 +6,32 @@
 //!   a bottom sheet, and selecting a satellite tucks the sidebar away. "Narrow"
 //!   is defined by whether the side-by-side layout fits, not a fixed width.
 
+/// The part of the window (logical pixels) not covered by panels: left of
+/// the sidebar's edge, and above or left of the info panel. The camera renders
+/// only here, so the globe is centred in what you can actually see.
+/// `info` is a bottom sheet if it spans the window's bottom edge, otherwise a
+/// right-hand panel.
+pub fn visible_rect(
+    window: bevy::math::Rect,
+    sidebar: Option<bevy::math::Rect>,
+    info: Option<bevy::math::Rect>,
+) -> bevy::math::Rect {
+    let mut r = window;
+    if let Some(s) = sidebar {
+        r.min.x = r.min.x.max(s.max.x);
+    }
+    if let Some(i) = info {
+        let is_bottom_sheet = (i.max.y - window.max.y).abs() < 1.0 && i.min.y > window.min.y + 1.0;
+        if is_bottom_sheet {
+            r.max.y = r.max.y.min(i.min.y);
+        } else {
+            r.max.x = r.max.x.min(i.min.x);
+        }
+    }
+    // Never collapse to nothing: fall back to the whole window.
+    if r.width() < 50.0 || r.height() < 50.0 { window } else { r }
+}
+
 /// The globe should keep at least this much width between side panels.
 const MIN_GLOBE_WIDTH: f32 = 320.0;
 
@@ -48,6 +74,22 @@ pub fn info_placement(free_width: f32, window_height: f32) -> InfoPlacement {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy::math::Rect;
+
+    #[test]
+    fn visible_area_excludes_panels() {
+        let window = Rect::new(0.0, 0.0, 1400.0, 900.0);
+        let sidebar = Rect::new(0.0, 0.0, 250.0, 900.0);
+        let right = Rect::new(1100.0, 0.0, 1400.0, 900.0);
+        assert_eq!(visible_rect(window, None, None), window);
+        assert_eq!(visible_rect(window, Some(sidebar), Some(right)), Rect::new(250.0, 0.0, 1100.0, 900.0));
+        // Narrow window with a bottom sheet.
+        let phone = Rect::new(0.0, 0.0, 400.0, 800.0);
+        let sheet = Rect::new(0.0, 480.0, 400.0, 800.0);
+        assert_eq!(visible_rect(phone, None, Some(sheet)), Rect::new(0.0, 0.0, 400.0, 480.0));
+        // Panels covering everything: keep the whole window rather than nothing.
+        assert_eq!(visible_rect(phone, Some(Rect::new(0.0, 0.0, 400.0, 800.0)), None), phone);
+    }
 
     #[test]
     fn desktop_window_uses_side_panels() {

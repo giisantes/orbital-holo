@@ -1,4 +1,5 @@
-//! Orbit camera: left-drag rotates around the globe, scroll zooms.
+//! Orbit camera: left-drag (or one finger) rotates around the globe; scroll
+//! (or pinch) zooms.
 //!
 //! - Momentum: letting go mid-drag "throws" the globe; the spin then eases out.
 //! - Auto-rotate: while on (sidebar checkbox or Space), the camera drifts slowly,
@@ -22,7 +23,9 @@ impl Plugin for OrbitCameraPlugin {
             (
                 // Not while typing in the sidebar (e.g. a space in search).
                 toggle_pause.run_if(not(egui_wants_any_keyboard_input)),
-                orbit_input.run_if(crate::sidebar::pointer_free),
+                // Mouse input is ignored over panels; touches that start on a
+                // panel are ignored inside the system.
+                orbit_input,
                 coast,
                 fly_to,
                 apply_camera_transform,
@@ -122,13 +125,14 @@ fn angle_diff(from: f32, to: f32) -> f32 {
 fn fly_to(
     time: Res<Time>,
     buttons: Res<ButtonInput<MouseButton>>,
+    touches: Res<Touches>,
     mut request: ResMut<FlyTo>,
     dots: Query<(&crate::satellites::SatelliteDot, &Transform), Without<OrbitCamera>>,
     mut q: Query<&mut OrbitCamera>,
 ) {
     let Some(index) = request.0 else { return };
     // Grabbing the globe cancels the flight.
-    if buttons.pressed(MouseButton::Left) {
+    if buttons.pressed(MouseButton::Left) || touches.iter().next().is_some() {
         request.0 = None;
         return;
     }
@@ -176,22 +180,48 @@ fn toggle_pause(
 /// "grab, stop, release" doesn't throw.
 fn orbit_input(
     time: Res<Time>,
+    window: Single<&Window, With<bevy::window::PrimaryWindow>>,
+    rects: Res<crate::sidebar::PanelRects>,
+    egui_wants: Res<bevy_egui::input::EguiWantsInput>,
     buttons: Res<ButtonInput<MouseButton>>,
     motion: Res<AccumulatedMouseMotion>,
     scroll: Res<AccumulatedMouseScroll>,
+    touches: Res<Touches>,
     mut q: Query<&mut OrbitCamera>,
 ) {
     let dt = time.delta_secs();
+    let mouse_free = !crate::sidebar::pointer_over_ui(&window, &rects, &egui_wants);
+    // Touches that started on a panel belong to the panel (scrolling it, etc.).
+    let globe_touches: Vec<_> = touches.iter().filter(|t| !rects.contains(t.start_position())).collect();
+
+    // One finger drags like the mouse; otherwise the mouse, if it's over the globe.
+    let drag = match globe_touches.as_slice() {
+        [t] => Some(t.delta()),
+        [] if mouse_free && buttons.pressed(MouseButton::Left) => Some(motion.delta),
+        _ => None,
+    };
     for mut cam in &mut q {
-        if buttons.pressed(MouseButton::Left) {
-            let d_yaw = -motion.delta.x * DRAG_SENSITIVITY;
-            let d_pitch = motion.delta.y * DRAG_SENSITIVITY;
+        if let Some(delta) = drag {
+            let d_yaw = -delta.x * DRAG_SENSITIVITY;
+            let d_pitch = delta.y * DRAG_SENSITIVITY;
             cam.yaw += d_yaw;
             cam.pitch = (cam.pitch + d_pitch).clamp(-PITCH_LIMIT, PITCH_LIMIT);
             cam.yaw_velocity = track_velocity(cam.yaw_velocity, d_yaw, dt);
             cam.pitch_velocity = track_velocity(cam.pitch_velocity, d_pitch, dt);
         }
-        cam.distance = zoomed_distance(cam.distance, scroll.delta.y, scroll.unit);
+        if let [a, b] = globe_touches.as_slice() {
+            // Two fingers: pinch to zoom, and no throw when they lift.
+            let factor = crate::touch::pinch_factor(
+                (a.previous_position(), b.previous_position()),
+                (a.position(), b.position()),
+            );
+            cam.distance = (cam.distance * factor).clamp(MIN_DISTANCE, MAX_DISTANCE);
+            cam.yaw_velocity = 0.0;
+            cam.pitch_velocity = 0.0;
+        }
+        if mouse_free {
+            cam.distance = zoomed_distance(cam.distance, scroll.delta.y, scroll.unit);
+        }
     }
 }
 
@@ -215,9 +245,11 @@ fn coast(
     time: Res<Time>,
     auto: Res<AutoRotate>,
     buttons: Res<ButtonInput<MouseButton>>,
+    touches: Res<Touches>,
     mut q: Query<&mut OrbitCamera>,
 ) {
-    if buttons.pressed(MouseButton::Left) {
+    // Held still while a finger or the mouse button is down.
+    if buttons.pressed(MouseButton::Left) || touches.iter().next().is_some() {
         return;
     }
     let dt = time.delta_secs();

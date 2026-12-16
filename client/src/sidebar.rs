@@ -23,7 +23,8 @@ const DISPLAY_FONT: &str = "orbitron";
 const BODY_FONT: &str = "exo2";
 
 pub const ACCENT: egui::Color32 = egui::Color32::from_rgb(0x00, 0xFF, 0xFF);
-pub const PANEL_BG: egui::Color32 = egui::Color32::from_rgba_premultiplied(0, 12, 18, 225);
+// Opaque: the globe is no longer drawn behind the panels (see fit_camera_to_visible_area).
+pub const PANEL_BG: egui::Color32 = egui::Color32::from_rgb(0, 12, 18);
 
 /// Screen rectangles (logical pixels) of the egui panels this frame. The
 /// globe ignores presses and releases inside them, so clicking a link or
@@ -54,15 +55,6 @@ pub fn pointer_over_ui(
         || window.cursor_position().is_some_and(|c| rects.contains(c))
 }
 
-/// Run condition form of [`pointer_over_ui`] negated: the pointer is free for the globe.
-pub fn pointer_free(
-    window: Single<&Window, With<bevy::window::PrimaryWindow>>,
-    rects: Res<PanelRects>,
-    egui_wants: Res<bevy_egui::input::EguiWantsInput>,
-) -> bool {
-    !pointer_over_ui(&window, &rects, &egui_wants)
-}
-
 pub struct SidebarPlugin;
 
 impl Plugin for SidebarPlugin {
@@ -77,7 +69,7 @@ impl Plugin for SidebarPlugin {
             })
             .add_systems(Update, count_categories.run_if(resource_changed::<Catalogue>))
             .add_systems(EguiPrimaryContextPass, draw_load_status)
-            .add_systems(Update, toggle_sidebar_key)
+            .add_systems(Update, (toggle_sidebar_key, fit_camera_to_visible_area))
             .init_resource::<FontsReady>()
             .init_resource::<PanelRects>()
             .add_systems(EguiPrimaryContextPass, (draw_sidebar, install_fonts).chain());
@@ -182,6 +174,32 @@ fn draw_load_status(mut contexts: EguiContexts, status: Res<LoadStatus>) -> Resu
         colour,
     );
     Ok(())
+}
+
+/// Renders the globe only in the area the panels leave, so it's centred in
+/// what you can see rather than half behind the sidebar or bottom sheet.
+fn fit_camera_to_visible_area(
+    window: Single<&Window, With<bevy::window::PrimaryWindow>>,
+    rects: Res<PanelRects>,
+    mut camera: Single<&mut Camera, With<crate::camera::OrbitCamera>>,
+) {
+    let to_rect = |r: egui::Rect| Rect::new(r.min.x, r.min.y, r.max.x, r.max.y);
+    let logical = layout::visible_rect(
+        Rect::new(0.0, 0.0, window.width(), window.height()),
+        rects.sidebar.map(to_rect),
+        rects.info.map(to_rect),
+    );
+    let scale = window.scale_factor();
+    let (w, h) = (window.physical_width(), window.physical_height());
+    let min = (logical.min * scale).round().as_uvec2().min(UVec2::new(w, h));
+    let size = ((logical.size() * scale).round().as_uvec2()).min(UVec2::new(w, h) - min).max(UVec2::ONE);
+    let viewport = bevy::camera::Viewport { physical_position: min, physical_size: size, ..default() };
+    let unchanged = camera.viewport.as_ref().is_some_and(|v| {
+        v.physical_position == viewport.physical_position && v.physical_size == viewport.physical_size
+    });
+    if !unchanged {
+        camera.viewport = Some(viewport);
+    }
 }
 
 fn toggle_sidebar_key(
@@ -341,6 +359,7 @@ fn draw_sidebar(
                 ("C", "Other constellations"),
                 ("H", "Hide / show all satellites"),
                 ("Tab", "Show / hide sidebar"),
+                ("Touch", "Drag to rotate, pinch to zoom, tap to select"),
             ] {
                 ui.horizontal(|ui| {
                     ui.label(egui::RichText::new(key).monospace().color(ACCENT));

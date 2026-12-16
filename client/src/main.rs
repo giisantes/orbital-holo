@@ -17,6 +17,7 @@ mod search;
 mod selection;
 mod sidebar;
 mod source;
+mod touch;
 
 use bevy::{
     core_pipeline::tonemapping::Tonemapping,
