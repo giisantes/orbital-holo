@@ -40,6 +40,7 @@ fn spawn_earth(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
+    mut holo: ResMut<Assets<crate::holo::HoloMaterial>>,
 ) {
     let r = earth_radius();
 
@@ -49,13 +50,8 @@ fn spawn_earth(
         unlit: true,
         ..default()
     });
-    let rim = materials.add(StandardMaterial {
-        base_color: Color::NONE,
-        emissive: LinearRgba::rgb(0.0, 0.06, 0.09),
-        alpha_mode: AlphaMode::Add,
-        unlit: true,
-        ..default()
-    });
+    // Hologram shell: cyan glow at the globe's edge with slow scan lines.
+    let rim = holo.add(crate::holo::HoloMaterial::cyan(0.55, 3.0, 2.2, 0.03));
     let coast = materials.add(StandardMaterial {
         emissive: LinearRgba::rgb(0.05, 0.9, 1.2),
         unlit: true,

@@ -8,6 +8,7 @@ mod above_me;
 mod camera;
 mod catalog;
 mod earth;
+mod holo;
 mod info_panel;
 mod layout;
 mod links;
@@ -49,6 +50,7 @@ fn main() {
             ..default()
         }))
         .add_plugins((
+            holo::HoloPlugin,
             camera::OrbitCameraPlugin,
             earth::EarthPlugin,
             satellites::SatellitesPlugin::new(source),
