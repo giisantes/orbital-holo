@@ -6,7 +6,7 @@
 //! - Fly-to: `FlyTo` swings the camera round to face a satellite (used by search).
 
 use bevy::{
-    input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll},
+    input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll, MouseScrollUnit},
     prelude::*,
 };
 use bevy_egui::input::egui_wants_any_keyboard_input;
@@ -75,6 +75,12 @@ const MAX_SPIN: f32 = 6.0;
 /// Weight of the newest frame when averaging drag speed. Averaging over a few
 /// frames stops one jittery frame deciding the throw.
 const VELOCITY_SMOOTHING: f32 = 0.4;
+
+/// Zoom per wheel notch: each notch moves the camera ~10% closer or further.
+const ZOOM_PER_NOTCH: f32 = 0.1;
+/// Browsers and touchpads report scrolling in pixels; roughly this many make
+/// one wheel notch (one "line", as the desktop reports a mouse wheel).
+const PIXELS_PER_NOTCH: f32 = 100.0;
 
 const MIN_DISTANCE: f32 = 8.0;
 const MAX_DISTANCE: f32 = 120.0;
@@ -185,10 +191,22 @@ fn orbit_input(
             cam.yaw_velocity = track_velocity(cam.yaw_velocity, d_yaw, dt);
             cam.pitch_velocity = track_velocity(cam.pitch_velocity, d_pitch, dt);
         }
-        // Zoom proportionally so it feels the same near and far.
-        cam.distance = (cam.distance * (1.0 - scroll.delta.y * 0.1))
-            .clamp(MIN_DISTANCE, MAX_DISTANCE);
+        cam.distance = zoomed_distance(cam.distance, scroll.delta.y, scroll.unit);
     }
+}
+
+/// New camera distance after scrolling `delta` in `unit`.
+///
+/// The desktop reports a mouse wheel in lines (~1 per notch) but browsers and
+/// touchpads use pixels (~100 per notch), so both are converted to notches
+/// first; otherwise one browser notch zoomed straight to the limit. Zoom is
+/// exponential, so it feels the same near and far and can never overshoot.
+fn zoomed_distance(distance: f32, delta: f32, unit: MouseScrollUnit) -> f32 {
+    let notches = match unit {
+        MouseScrollUnit::Line => delta,
+        MouseScrollUnit::Pixel => delta / PIXELS_PER_NOTCH,
+    };
+    (distance * (-notches * ZOOM_PER_NOTCH).exp()).clamp(MIN_DISTANCE, MAX_DISTANCE)
 }
 
 /// When not dragging: carry on with the thrown spin (easing out) plus the
@@ -248,6 +266,26 @@ mod tests {
         let d = angle_diff(3.0, -3.0);
         assert!((d - (std::f32::consts::TAU - 6.0)).abs() < 1e-5, "{d}");
         assert!((angle_diff(0.0, 1.0) - 1.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn one_wheel_notch_zooms_the_same_in_lines_or_pixels() {
+        let line = zoomed_distance(30.0, 1.0, MouseScrollUnit::Line);
+        let pixel = zoomed_distance(30.0, 100.0, MouseScrollUnit::Pixel);
+        assert!((line - pixel).abs() < 1e-4);
+        // ~10% closer, not slammed to the limit (the browser bug).
+        assert!((25.0..29.0).contains(&pixel), "{pixel}");
+        assert!(zoomed_distance(30.0, -1.0, MouseScrollUnit::Line) > 30.0, "scrolling back zooms out");
+    }
+
+    #[test]
+    fn huge_scrolls_stay_within_limits() {
+        for delta in [-10_000.0, -50.0, 50.0, 10_000.0] {
+            for unit in [MouseScrollUnit::Line, MouseScrollUnit::Pixel] {
+                let d = zoomed_distance(30.0, delta, unit);
+                assert!((MIN_DISTANCE..=MAX_DISTANCE).contains(&d), "{delta} {unit:?} -> {d}");
+            }
+        }
     }
 
     #[test]
