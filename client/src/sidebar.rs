@@ -261,7 +261,9 @@ fn draw_sidebar(
                     .hint_text("Name, NORAD ID or designator")
                     .desired_width(f32::INFINITY),
             );
-            if state.query != state.results_for {
+            // Recompute when the text changes or new data arrives (a search typed
+            // while loading would otherwise stay empty).
+            if state.query != state.results_for || catalogue.is_changed() {
                 state.results = search::search(&catalogue.0, &state.query, MAX_RESULTS);
                 state.results_for = state.query.clone();
             }

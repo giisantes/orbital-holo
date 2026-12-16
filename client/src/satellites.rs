@@ -1,10 +1,13 @@
-//! Satellite rendering using the "snapshot + extrapolate" approach:
-//! full SGP4 runs once per second (in parallel), and every frame in between
-//! just nudges each dot along its velocity. That keeps per-frame cost tiny.
+//! Satellite rendering using "slices + extrapolate": each frame, SGP4 is re-run
+//! for a slice of the satellites (every satellite every `SWEEP_FRAMES` frames,
+//! in parallel on desktop, on one core on the web), and in between every dot
+//! is moved along its velocity from its own last update. That keeps every
+//! frame equally cheap.
 //!
-//! Each satellite's look comes from its `Category`: stations are large, cyan (#00FFFF) and
-//! have their orbit drawn; Starlink (`S`) and other mega-constellations (`C`) are hidden until toggled;
-//! `H` hides every satellite at once.
+//! Each satellite's look comes from its `Category`: stations are large, cyan
+//! (#00FFFF) and have their orbit drawn; Starlink (`S`) and other
+//! mega-constellations (`C`) are hidden until toggled; `H` hides every
+//! satellite at once.
 
 use std::sync::{Arc, Mutex};
 

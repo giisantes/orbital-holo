@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Orbital Holo: live satellite tracker</title>
   <link rel="icon" href="data:,">
   <meta name="description" content="A real-time 3D globe of every tracked satellite. Click one to see what it is, where it is and where it's going.">
@@ -24,18 +24,21 @@
   <div id="boot">Starting Orbital Holo…</div>
   <noscript><p style="color:#fff">Orbital Holo needs JavaScript and WebAssembly.</p></noscript>
   <script type="module">
-    import init from "./orbital-holo.js";
     const boot = document.getElementById("boot");
-    init()
+    const isWebGlProblem = (e) => /webgl|adapter|gpu|wgpu/i.test(String(e));
+    // Dynamic import, so a failed download of the app itself is caught too.
+    import("./orbital-holo.js")
+      .then((app) => app.default())
       .catch((e) => {
-        // Bevy's event loop throws on purpose to hand control to the browser;
-        // only report real failures (e.g. no WebGL2).
-        if (!String(e).includes("Using exceptions for control flow")) {
-          boot.textContent = "Sorry, this browser couldn't start Orbital Holo (it needs WebGL2).";
-          throw e;
-        }
+        // Bevy's event loop throws on purpose to hand control to the browser.
+        if (String(e).includes("Using exceptions for control flow")) return;
+        boot.textContent = isWebGlProblem(e)
+          ? "Sorry, this browser can't run Orbital Holo: it needs WebGL2 graphics."
+          : `Sorry, Orbital Holo couldn't start (${e}). Try reloading the page.`;
+        boot.dataset.failed = "1";
+        throw e;
       })
-      .finally(() => { if (!boot.textContent.startsWith("Sorry")) boot.remove(); });
+      .finally(() => { if (!boot.dataset.failed) boot.remove(); });
   </script>
 </body>
 </html>

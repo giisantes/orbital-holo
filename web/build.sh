@@ -10,6 +10,13 @@
 #
 # Try it locally: ./web/build.sh && python3 -m http.server -d web/dist 8000
 set -euo pipefail
+
+# Cargo resolves a relative CARGO_TARGET_DIR from wherever it runs (client/),
+# but this script reads the output from the repo root. Make it absolute first,
+# relative to where the script was started.
+if [[ -n "${CARGO_TARGET_DIR:-}" && "$CARGO_TARGET_DIR" != /* ]]; then
+    export CARGO_TARGET_DIR="$PWD/$CARGO_TARGET_DIR"
+fi
 cd "$(dirname "$0")/.."
 
 OUT=web/dist

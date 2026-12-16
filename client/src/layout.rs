@@ -3,15 +3,20 @@
 //!
 //! - Wide windows: sidebar on the left, info panel on the right, globe between.
 //! - Narrow windows (phones, split screens, small tabs): the info panel becomes
-//!   a bottom sheet, and selecting a satellite tucks the sidebar away.
+//!   a bottom sheet, and selecting a satellite tucks the sidebar away. "Narrow"
+//!   is defined by whether the side-by-side layout fits, not a fixed width.
 
-/// Below this window width the layout switches to narrow mode.
-pub const NARROW_WIDTH: f32 = 760.0;
 /// The globe should keep at least this much width between side panels.
 const MIN_GLOBE_WIDTH: f32 = 320.0;
 
+/// Narrow means there isn't room for sidebar, info panel and globe side by
+/// side, i.e. exactly when the info panel would become a bottom sheet with the
+/// sidebar open. Defined from `info_placement` so the two rules can't disagree.
 pub fn is_narrow(window_width: f32) -> bool {
-    window_width < NARROW_WIDTH
+    matches!(
+        info_placement(window_width - sidebar_width(window_width), 1000.0),
+        InfoPlacement::Bottom { .. }
+    )
 }
 
 /// Sidebar width: about 30% of the window, kept between 200 and 250 px, and
@@ -34,8 +39,9 @@ pub fn info_placement(free_width: f32, window_height: f32) -> InfoPlacement {
     if free_width - width >= MIN_GLOBE_WIDTH {
         InfoPlacement::Right { width }
     } else {
-        // Leave over half the height for the globe.
-        InfoPlacement::Bottom { height: (window_height * 0.42).clamp(150.0, 360.0) }
+        // Aim for ~42% of the height (150 to 360 px), but never more than half,
+        // so the globe always keeps at least half the window.
+        InfoPlacement::Bottom { height: (window_height * 0.42).clamp(150.0, 360.0).min(window_height * 0.5) }
     }
 }
 
@@ -82,5 +88,28 @@ mod tests {
     fn tiny_windows_dont_get_oversized_panels() {
         assert_eq!(sidebar_width(150.0), 150.0);
         assert!(matches!(info_placement(150.0, 300.0), InfoPlacement::Bottom { height } if height == 150.0));
+    }
+
+    #[test]
+    fn narrow_exactly_when_side_by_side_does_not_fit() {
+        // Review finding: 760 to 828 px used to get a bottom sheet without
+        // counting as narrow. Now the two always agree.
+        for w in (300..2400).step_by(4) {
+            let w = w as f32;
+            let bottom = matches!(info_placement(w - sidebar_width(w), 800.0), InfoPlacement::Bottom { .. });
+            assert_eq!(is_narrow(w), bottom, "disagree at {w} px");
+        }
+        assert!(is_narrow(800.0), "800 px can't fit all three side by side");
+        assert!(!is_narrow(1000.0));
+    }
+
+    #[test]
+    fn bottom_sheet_never_takes_more_than_half_the_height() {
+        for h in (100..1400).step_by(10) {
+            let h = h as f32;
+            if let InfoPlacement::Bottom { height } = info_placement(400.0, h) {
+                assert!(height <= h * 0.5 + 0.01, "{height} of {h}");
+            }
+        }
     }
 }
