@@ -8,6 +8,8 @@ use sgp4::chrono::NaiveDateTime;
 /// which suits f32 precision on the GPU.
 pub const KM_PER_UNIT: f64 = 1000.0;
 pub const EARTH_RADIUS_KM: f64 = 6371.0;
+/// Earth's gravitational parameter (km³/s²), as used by SGP4 (WGS-72).
+const MU_KM3_S2: f64 = 398_600.8;
 
 /// How a satellite is drawn. Decided once from its name/ID at load time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -60,6 +62,29 @@ impl Satellite {
         })
     }
 
+    /// International designator (launch year, launch number, piece), e.g. 1998-067A.
+    pub fn international_designator(&self) -> Option<&str> {
+        self.elements.international_designator.as_deref()
+    }
+
+    pub fn inclination_deg(&self) -> f64 {
+        self.elements.inclination
+    }
+
+    /// When the orbital data was measured; predictions degrade as this ages.
+    pub fn epoch(&self) -> NaiveDateTime {
+        self.elements.datetime
+    }
+
+    /// Highest and lowest altitude above a spherical Earth (km), from the
+    /// mean motion and eccentricity: a = (mu / n^2)^(1/3).
+    pub fn apogee_perigee_km(&self) -> (f64, f64) {
+        let n_rad_s = self.elements.mean_motion * std::f64::consts::TAU / 86_400.0;
+        let a = (MU_KM3_S2 / (n_rad_s * n_rad_s)).cbrt();
+        let e = self.elements.eccentricity;
+        (a * (1.0 + e) - EARTH_RADIUS_KM, a * (1.0 - e) - EARTH_RADIUS_KM)
+    }
+
     /// Orbital period in minutes, from the mean motion (revolutions per day).
     pub fn period_minutes(&self) -> f64 {
         1440.0 / self.elements.mean_motion
@@ -92,6 +117,19 @@ impl State {
         let [vx, vy, vz] = self.velocity_kms;
         [px + vx * seconds, py + vy * seconds, pz + vz * seconds]
     }
+}
+
+/// Point on the ground directly below, at time `t`: (latitude°, longitude°,
+/// altitude km). Uses a spherical Earth, which is within ~0.2° and ~20 km of
+/// the true (ellipsoidal) values: fine for display, not for surveying.
+pub fn subpoint(position_km: [f64; 3], t: &NaiveDateTime) -> (f64, f64, f64) {
+    let [x, y, z] = position_km;
+    let r = (x * x + y * y + z * z).sqrt();
+    let lat = (z / r).asin().to_degrees();
+    // Inertial longitude minus how far the Earth has turned = Earth-fixed longitude.
+    let lon = (y.atan2(x) - gmst_radians(t)).to_degrees();
+    let lon = (lon + 540.0).rem_euclid(360.0) - 180.0;
+    (lat, lon, r - EARTH_RADIUS_KM)
 }
 
 /// One full orbit ahead of `now`, as `samples + 1` render-space points.
@@ -190,6 +228,26 @@ mod tests {
         assert_eq!(categorise("NOAA 19", 33591), Category::Other);
         assert_eq!(iss().category, Category::Station);
         assert!((iss().period_minutes() - 92.9).abs() < 0.5);
+    }
+
+    #[test]
+    fn iss_apogee_and_perigee_match_its_altitude_band() {
+        let (apo, peri) = iss().apogee_perigee_km();
+        assert!(apo >= peri);
+        assert!((400.0..450.0).contains(&apo) && (390.0..440.0).contains(&peri), "{apo} {peri}");
+        assert_eq!(iss().international_designator(), Some("1998-067A"));
+    }
+
+    #[test]
+    fn subpoint_undoes_earth_rotation() {
+        let t = dt("2026-01-01 00:00:00");
+        let theta = gmst_radians(&t) + 10f64.to_radians();
+        let r = EARTH_RADIUS_KM + 400.0;
+        // 10 degrees east of Greenwich, 30 degrees north, 400 km up.
+        let lat = 30f64.to_radians();
+        let p = [r * lat.cos() * theta.cos(), r * lat.cos() * theta.sin(), r * lat.sin()];
+        let (la, lo, alt) = subpoint(p, &t);
+        assert!((la - 30.0).abs() < 1e-6 && (lo - 10.0).abs() < 1e-6 && (alt - 400.0).abs() < 1e-6, "{la} {lo} {alt}");
     }
 
     #[test]

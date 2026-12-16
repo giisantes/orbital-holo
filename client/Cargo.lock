@@ -4457,6 +4457,7 @@ dependencies = [
  "bevy_egui",
  "chrono",
  "rayon",
+ "serde",
  "serde_json",
  "sgp4",
  "thiserror 2.0.21",

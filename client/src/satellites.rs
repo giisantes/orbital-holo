@@ -12,6 +12,7 @@ use bevy::prelude::*;
 use bevy_egui::input::egui_wants_any_keyboard_input;
 use chrono::Utc;
 
+use crate::catalog::Satcat;
 use crate::orbit::{self, Category, Satellite, State};
 
 const SNAPSHOT_INTERVAL_SECS: f32 = 1.0;
@@ -29,17 +30,19 @@ const STATION_PATH_COLOUR: Color = Color::srgba(0.0, 1.0, 1.0, 0.6);
 pub struct SatellitesPlugin {
     // Arc so the plugin can hand the data to the app without cloning 10k+ items.
     sats: Arc<Vec<Satellite>>,
+    satcat: Arc<Satcat>,
 }
 
 impl SatellitesPlugin {
-    pub fn new(sats: Vec<Satellite>) -> Self {
-        Self { sats: Arc::new(sats) }
+    pub fn new(sats: Vec<Satellite>, satcat: Satcat) -> Self {
+        Self { sats: Arc::new(sats), satcat: Arc::new(satcat) }
     }
 }
 
 impl Plugin for SatellitesPlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(Catalogue(self.sats.clone()))
+            .insert_resource(SatcatIndex(self.satcat.clone()))
             .insert_resource(Snapshot::default())
             .insert_resource(SnapshotTimer(Timer::from_seconds(
                 SNAPSHOT_INTERVAL_SECS,
@@ -66,12 +69,16 @@ impl Plugin for SatellitesPlugin {
 #[derive(Resource)]
 pub struct Catalogue(pub Arc<Vec<Satellite>>);
 
+/// Launch/owner/type details by NORAD ID.
+#[derive(Resource)]
+pub struct SatcatIndex(pub Arc<Satcat>);
+
 /// SGP4 results for every satellite at one moment.
 #[derive(Resource, Default)]
 pub struct Snapshot {
-    states: Vec<Option<State>>,
+    pub states: Vec<Option<State>>,
     /// `Time::elapsed_secs_f64` when the snapshot was taken.
-    taken_at: f64,
+    pub taken_at: f64,
 }
 
 #[derive(Resource)]

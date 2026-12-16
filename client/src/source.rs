@@ -2,6 +2,7 @@
 //! the Go backend normally, a saved JSON file offline, and fixtures in tests,
 //! without the rest of the code knowing which.
 
+use crate::catalog::SatcatRecord;
 use crate::orbit::Satellite;
 
 #[derive(Debug, thiserror::Error)]
@@ -16,16 +17,27 @@ pub enum SourceError {
 
 pub trait SatelliteSource: Send + Sync {
     fn load(&self) -> Result<Vec<sgp4::Elements>, SourceError>;
+
+    /// Catalogue details. Optional: sources without one return nothing and the
+    /// UI shows "unknown".
+    fn load_satcat(&self) -> Result<Vec<SatcatRecord>, SourceError> {
+        Ok(Vec::new())
+    }
 }
 
-/// Reads from our Go backend (`GET /api/gp`).
+/// Reads from our Go backend (`GET /api/gp`, `GET /api/satcat`).
 pub struct HttpSource {
-    pub url: String,
+    /// e.g. `http://127.0.0.1:8787`
+    pub base_url: String,
 }
 
 impl SatelliteSource for HttpSource {
     fn load(&self) -> Result<Vec<sgp4::Elements>, SourceError> {
-        Ok(ureq::get(&self.url).call()?.body_mut().read_json()?)
+        Ok(ureq::get(format!("{}/api/gp", self.base_url)).call()?.body_mut().read_json()?)
+    }
+
+    fn load_satcat(&self) -> Result<Vec<SatcatRecord>, SourceError> {
+        Ok(ureq::get(format!("{}/api/satcat", self.base_url)).call()?.body_mut().read_json()?)
     }
 }
 
@@ -41,12 +53,15 @@ impl SatelliteSource for FileSource {
     }
 }
 
-/// Picks a source from the command line: a `.json` path means file, a URL means HTTP.
+/// Picks a source from the command line: a path means file, a URL means the
+/// backend at that address (a trailing `/api/gp` is accepted too).
 pub fn from_arg(arg: Option<String>) -> Box<dyn SatelliteSource> {
     match arg {
         Some(a) if !a.starts_with("http") => Box::new(FileSource { path: a.into() }),
-        Some(url) => Box::new(HttpSource { url }),
-        None => Box::new(HttpSource { url: "http://127.0.0.1:8787/api/gp".into() }),
+        Some(url) => Box::new(HttpSource {
+            base_url: url.trim_end_matches('/').trim_end_matches("/api/gp").to_owned(),
+        }),
+        None => Box::new(HttpSource { base_url: "http://127.0.0.1:8787".into() }),
     }
 }
 
