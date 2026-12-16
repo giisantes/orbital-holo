@@ -25,7 +25,9 @@ cd client && cargo run --release
 Offline: save `https://celestrak.org/NORAD/elements/gp.php?GROUP=active&FORMAT=json`
 once and run `cargo run --release -- path/to/active.json`.
 
-Controls: left-drag to rotate, scroll to zoom.
+Controls: left-drag to rotate, scroll to zoom, `C` to show/hide mega-constellations (Starlink, OneWeb, Kuiper, Qianfan).
+
+Colours: red = crewed stations (ISS, Tiangong) with their orbit drawn, amber = other satellites, dim blue = mega-constellations.
 
 ## How it stays smooth
 

@@ -9,10 +9,35 @@ use sgp4::chrono::NaiveDateTime;
 pub const KM_PER_UNIT: f64 = 1000.0;
 pub const EARTH_RADIUS_KM: f64 = 6371.0;
 
+/// How a satellite is drawn. Decided once from its name/ID at load time.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Category {
+    /// Crewed stations: always highlighted, orbit drawn.
+    Station,
+    /// Starlink, OneWeb etc.: thousands of near-identical satellites, hidden by default.
+    MegaConstellation,
+    Other,
+}
+
+/// ISS (Zarya) and Tiangong (Tianhe core module).
+const STATION_IDS: [u64; 2] = [25544, 48274];
+const MEGA_PREFIXES: [&str; 4] = ["STARLINK", "ONEWEB", "KUIPER", "QIANFAN"];
+
+pub fn categorise(name: &str, norad_id: u64) -> Category {
+    if STATION_IDS.contains(&norad_id) {
+        Category::Station
+    } else if MEGA_PREFIXES.iter().any(|p| name.starts_with(p)) {
+        Category::MegaConstellation
+    } else {
+        Category::Other
+    }
+}
+
 /// One tracked object: its catalogue identity plus precomputed SGP4 constants.
 pub struct Satellite {
     pub name: String,
     pub norad_id: u64,
+    pub category: Category,
     elements: sgp4::Elements,
     constants: sgp4::Constants,
 }
@@ -21,12 +46,19 @@ impl Satellite {
     /// Returns `None` for element sets SGP4 rejects (e.g. decayed objects).
     pub fn new(elements: sgp4::Elements) -> Option<Self> {
         let constants = sgp4::Constants::from_elements(&elements).ok()?;
+        let name = elements.object_name.clone().unwrap_or_else(|| "UNKNOWN".into());
         Some(Self {
-            name: elements.object_name.clone().unwrap_or_else(|| "UNKNOWN".into()),
+            category: categorise(&name, elements.norad_id),
+            name,
             norad_id: elements.norad_id,
             elements,
             constants,
         })
+    }
+
+    /// Orbital period in minutes, from the mean motion (revolutions per day).
+    pub fn period_minutes(&self) -> f64 {
+        1440.0 / self.elements.mean_motion
     }
 
     /// Position (km) and velocity (km/s) in the TEME inertial frame.
@@ -131,6 +163,15 @@ mod tests {
         assert!((n[1] - 1.0).abs() < 1e-6);
         let e = lat_lon_to_render(0.0, 90.0, 1.0);
         assert!((e[2] + 1.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn categorises_stations_and_constellations() {
+        assert_eq!(categorise("ISS (ZARYA)", 25544), Category::Station);
+        assert_eq!(categorise("STARLINK-1007", 44713), Category::MegaConstellation);
+        assert_eq!(categorise("NOAA 19", 33591), Category::Other);
+        assert_eq!(iss().category, Category::Station);
+        assert!((iss().period_minutes() - 92.9).abs() < 0.5);
     }
 
     #[test]

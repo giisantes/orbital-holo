@@ -44,25 +44,25 @@ fn spawn_earth(
     let r = earth_radius();
 
     let core = materials.add(StandardMaterial {
-        base_color: Color::srgba(0.0, 0.05, 0.08, 0.9),
-        alpha_mode: AlphaMode::Blend,
+        // Opaque so satellites behind the Earth are hidden (halves the clutter).
+        base_color: Color::srgb(0.0, 0.03, 0.05),
         unlit: true,
         ..default()
     });
     let rim = materials.add(StandardMaterial {
         base_color: Color::NONE,
-        emissive: LinearRgba::rgb(0.0, 0.15, 0.22),
+        emissive: LinearRgba::rgb(0.0, 0.06, 0.09),
         alpha_mode: AlphaMode::Add,
         unlit: true,
         ..default()
     });
     let coast = materials.add(StandardMaterial {
-        emissive: LinearRgba::rgb(0.2, 2.5, 3.2),
+        emissive: LinearRgba::rgb(0.05, 0.9, 1.2),
         unlit: true,
         ..default()
     });
     let grid = materials.add(StandardMaterial {
-        emissive: LinearRgba::rgb(0.0, 0.35, 0.45),
+        emissive: LinearRgba::rgb(0.0, 0.12, 0.16),
         unlit: true,
         ..default()
     });

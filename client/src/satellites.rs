@@ -1,16 +1,27 @@
 //! Satellite rendering using the "snapshot + extrapolate" approach:
 //! full SGP4 runs once per second (in parallel), and every frame in between
 //! just nudges each dot along its velocity. That keeps per-frame cost tiny.
+//!
+//! Each satellite's look comes from its `Category`: stations are large, red and
+//! have their orbit drawn; mega-constellations are hidden until toggled with `C`.
 
 use std::sync::Arc;
 
 use bevy::prelude::*;
 use chrono::Utc;
 
-use crate::orbit::{self, Satellite, State};
+use crate::orbit::{self, Category, Satellite, State};
 
 const SNAPSHOT_INTERVAL_SECS: f32 = 1.0;
-const DOT_RADIUS: f32 = 0.04;
+const ORBIT_PATH_SAMPLES: usize = 180;
+const ORBIT_PATH_REFRESH_SECS: f32 = 10.0;
+
+// Moderate emissive values keep their colour under bloom; very bright
+// values get tone-mapped towards white (the grey look in the first build).
+const STATION_COLOUR: LinearRgba = LinearRgba::rgb(3.0, 0.25, 0.15);
+const OTHER_COLOUR: LinearRgba = LinearRgba::rgb(1.2, 0.85, 0.15);
+const MEGA_COLOUR: LinearRgba = LinearRgba::rgb(0.15, 0.35, 0.5);
+const STATION_PATH_COLOUR: Color = Color::srgba(1.0, 0.25, 0.2, 0.6);
 
 pub struct SatellitesPlugin {
     // Arc so the plugin can hand the data to the app without cloning 10k+ items.
@@ -31,8 +42,20 @@ impl Plugin for SatellitesPlugin {
                 SNAPSHOT_INTERVAL_SECS,
                 TimerMode::Repeating,
             )))
+            .insert_resource(ViewFilter::default())
+            .insert_resource(OrbitPaths::default())
             .add_systems(Startup, (take_snapshot, spawn_dots).chain())
-            .add_systems(Update, (refresh_snapshot, move_dots).chain());
+            .add_systems(
+                Update,
+                (
+                    toggle_filter,
+                    refresh_snapshot,
+                    move_dots,
+                    refresh_orbit_paths,
+                    draw_orbit_paths,
+                )
+                    .chain(),
+            );
     }
 }
 
@@ -49,6 +72,31 @@ pub struct Snapshot {
 
 #[derive(Resource)]
 struct SnapshotTimer(Timer);
+
+/// What the user has chosen to see. Starts uncluttered.
+#[derive(Resource)]
+pub struct ViewFilter {
+    pub show_mega_constellations: bool,
+}
+
+impl Default for ViewFilter {
+    fn default() -> Self {
+        Self { show_mega_constellations: false }
+    }
+}
+
+impl ViewFilter {
+    fn shows(&self, category: Category) -> bool {
+        category != Category::MegaConstellation || self.show_mega_constellations
+    }
+}
+
+/// One full orbit per station, in render space, refreshed every few seconds.
+#[derive(Resource, Default)]
+struct OrbitPaths {
+    paths: Vec<Vec<Vec3>>,
+    since_refresh: f32,
+}
 
 /// Links a dot entity to its index in the catalogue.
 #[derive(Component)]
@@ -71,43 +119,114 @@ fn refresh_snapshot(
     }
 }
 
+fn toggle_filter(keys: Res<ButtonInput<KeyCode>>, mut filter: ResMut<ViewFilter>) {
+    if keys.just_pressed(KeyCode::KeyC) {
+        filter.show_mega_constellations = !filter.show_mega_constellations;
+    }
+}
+
+/// Size and material per category, built once and shared by every dot of that kind.
+struct CategoryStyle {
+    mesh: Handle<Mesh>,
+    material: Handle<StandardMaterial>,
+}
+
+fn style(
+    radius: f32,
+    colour: LinearRgba,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+) -> CategoryStyle {
+    CategoryStyle {
+        mesh: meshes.add(Sphere::new(radius).mesh().ico(1).unwrap()),
+        material: materials.add(StandardMaterial { emissive: colour, unlit: true, ..default() }),
+    }
+}
+
 fn spawn_dots(
     mut commands: Commands,
     catalogue: Res<Catalogue>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
-    // One shared mesh + material: Bevy batches these into few draw calls.
-    let mesh = meshes.add(Sphere::new(DOT_RADIUS).mesh().ico(1).unwrap());
-    let material = materials.add(StandardMaterial {
-        emissive: LinearRgba::rgb(4.0, 3.0, 0.6),
-        unlit: true,
-        ..default()
-    });
-    commands.spawn_batch((0..catalogue.0.len()).map(move |i| {
-        (
-            Mesh3d(mesh.clone()),
-            MeshMaterial3d(material.clone()),
-            Transform::default(),
-            SatelliteDot(i),
-        )
-    }));
+    let station = style(0.12, STATION_COLOUR, &mut meshes, &mut materials);
+    let other = style(0.03, OTHER_COLOUR, &mut meshes, &mut materials);
+    let mega = style(0.02, MEGA_COLOUR, &mut meshes, &mut materials);
+
+    let dots: Vec<_> = catalogue
+        .0
+        .iter()
+        .enumerate()
+        .map(|(i, sat)| {
+            let s = match sat.category {
+                Category::Station => &station,
+                Category::MegaConstellation => &mega,
+                Category::Other => &other,
+            };
+            (
+                Mesh3d(s.mesh.clone()),
+                MeshMaterial3d(s.material.clone()),
+                Transform::default(),
+                Visibility::Hidden,
+                SatelliteDot(i),
+            )
+        })
+        .collect();
+    commands.spawn_batch(dots);
 }
 
 fn move_dots(
     time: Res<Time>,
     snap: Res<Snapshot>,
+    catalogue: Res<Catalogue>,
+    filter: Res<ViewFilter>,
     mut dots: Query<(&SatelliteDot, &mut Transform, &mut Visibility)>,
 ) {
     let dt = time.elapsed_secs_f64() - snap.taken_at;
     // Parallel query: each dot is independent.
     dots.par_iter_mut().for_each(|(dot, mut transform, mut vis)| {
-        match snap.states.get(dot.0).copied().flatten() {
-            Some(state) => {
+        let state = snap.states.get(dot.0).copied().flatten();
+        let wanted = filter.shows(catalogue.0[dot.0].category);
+        match state {
+            Some(state) if wanted => {
                 transform.translation = Vec3::from(orbit::teme_to_render(state.extrapolate(dt)));
-                *vis = Visibility::Inherited;
+                vis.set_if_neq(Visibility::Inherited);
             }
-            None => *vis = Visibility::Hidden,
+            _ => {
+                vis.set_if_neq(Visibility::Hidden);
+            }
         }
     });
+}
+
+/// Samples one full period ahead for each station. The path is in the inertial
+/// frame, so it's a fixed ellipse the station travels along.
+fn refresh_orbit_paths(time: Res<Time>, catalogue: Res<Catalogue>, mut paths: ResMut<OrbitPaths>) {
+    paths.since_refresh += time.delta_secs();
+    if !paths.paths.is_empty() && paths.since_refresh < ORBIT_PATH_REFRESH_SECS {
+        return;
+    }
+    paths.since_refresh = 0.0;
+    let now = Utc::now().naive_utc();
+    paths.paths = catalogue
+        .0
+        .iter()
+        .filter(|s| s.category == Category::Station)
+        .map(|sat| {
+            let step = sat.period_minutes() / ORBIT_PATH_SAMPLES as f64;
+            (0..=ORBIT_PATH_SAMPLES)
+                .filter_map(|i| {
+                    let t = now + chrono::Duration::milliseconds((i as f64 * step * 60_000.0) as i64);
+                    sat.state_at(&t)
+                })
+                .map(|s| Vec3::from(orbit::teme_to_render(s.position_km)))
+                .collect()
+        })
+        .collect();
+}
+
+fn draw_orbit_paths(paths: Res<OrbitPaths>, mut gizmos: Gizmos) {
+    for path in &paths.paths {
+        gizmos.linestrip(path.iter().copied(), STATION_PATH_COLOUR);
+    }
 }

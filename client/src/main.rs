@@ -1,5 +1,5 @@
 //! A glowing hologram-style globe with every active satellite
-//! moving in real time. Drag to rotate, scroll to zoom.
+//! moving in real time. Drag to rotate, scroll to zoom, C toggles Starlink/OneWeb.
 //!
 //! Usage: `cargo run --release [-- <backend URL | path/to/gp.json>]`
 
@@ -45,7 +45,8 @@ fn setup_camera(mut commands: Commands) {
         Camera3d::default(),
         Camera { clear_color: ClearColorConfig::Custom(Color::BLACK), ..default() },
         Tonemapping::TonyMcMapface,
-        Bloom::NATURAL,
+        // Gentler than NATURAL so thin coastlines stay crisp.
+        Bloom { intensity: 0.12, ..Bloom::NATURAL },
         camera::OrbitCamera::default(),
         Transform::default(),
     ));
