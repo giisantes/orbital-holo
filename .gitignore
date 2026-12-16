@@ -3,3 +3,4 @@ backend/cache/
 backend/backend
 *.json.bak
 .bin/
+web/dist/

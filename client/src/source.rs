@@ -22,12 +22,14 @@ pub enum DataSource {
     /// Orbital data and (optional) catalogue at these URLs.
     Http { gp_url: String, satcat_url: String },
     /// A saved CelesTrak GP JSON file, no catalogue. Desktop only.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     File(std::path::PathBuf),
 }
 
 impl DataSource {
     /// Desktop command-line argument: a path means a file; a URL means the
     /// backend at that address (a trailing `/api/gp` is accepted too).
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub fn from_arg(arg: Option<String>) -> Self {
         match arg {
             Some(a) if !a.starts_with("http") => Self::File(a.into()),
@@ -36,6 +38,7 @@ impl DataSource {
         }
     }
 
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub fn backend(base: &str) -> Self {
         Self::Http { gp_url: format!("{base}/api/gp"), satcat_url: format!("{base}/api/satcat") }
     }

@@ -1,0 +1,82 @@
+# Builds the web version and publishes it to GitHub Pages with fresh orbital
+# data. Runs on pushes to main and every 6 hours, so the site stays current
+# with no server: CelesTrak gets one download per run, not one per visitor.
+name: Deploy web version
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 */6 * * *" # every 6 h, off the hour to avoid the busy :00
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# One deploy at a time; a newer run replaces a queued one.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust with the WebAssembly target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: client
+
+      - name: Install wasm-bindgen (same version as Cargo.lock) and wasm-opt
+        run: |
+          version=$(grep -A1 '^name = "wasm-bindgen"$' client/Cargo.lock | sed -n 's/^version = "\(.*\)"/\1/p')
+          echo "wasm-bindgen $version"
+          cargo install wasm-bindgen-cli --version "$version" --locked
+          sudo apt-get update -q && sudo apt-get install -y -q binaryen
+
+      - name: Build
+        run: ./web/build.sh
+
+      - name: Download orbital data from CelesTrak
+        # Every file must be a JSON array, else fall back to the copy already
+        # on the live site (CelesTrak answers 403 to repeat downloads within
+        # ~2 h, e.g. when several pushes land close together).
+        run: |
+          site="https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}"
+          fetch() {
+            local name=$1 url=$2 out=web/dist/data/$1.json
+            if curl -sfL -A "orbital-holo (github.com/${GITHUB_REPOSITORY})" "$url" -o "$out" \
+               && jq -e 'type == "array" and length > 0' "$out" >/dev/null; then
+              echo "$name: fresh from CelesTrak ($(jq length "$out") records)"
+            elif curl -sfL "$site/data/$name.json" -o "$out" && jq -e 'type == "array"' "$out" >/dev/null; then
+              echo "::warning::$name: CelesTrak unavailable, reusing the live site's copy"
+            else
+              echo "::error::$name: no data available"; return 1
+            fi
+          }
+          fetch gp "https://celestrak.org/NORAD/elements/gp.php?GROUP=active&FORMAT=json"
+          fetch satcat "https://celestrak.org/satcat/records.php?GROUP=active&FORMAT=json" \
+            || echo "::warning::continuing without the catalogue"
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: web/dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
