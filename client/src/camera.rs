@@ -1,14 +1,14 @@
 //! Orbit camera: left-drag rotates around the globe, scroll zooms.
 //!
 //! - Momentum: letting go mid-drag "throws" the globe; the spin then eases out.
-//! - Auto-rotate: while on (sidebar checkbox), the camera drifts slowly,
+//! - Auto-rotate: while on (sidebar checkbox or Space), the camera drifts slowly,
 //!   pausing only while the left button is held. Momentum adds on top of it.
 
 use bevy::{
     input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll},
     prelude::*,
 };
-use bevy_egui::input::egui_wants_any_pointer_input;
+use bevy_egui::input::{egui_wants_any_keyboard_input, egui_wants_any_pointer_input};
 
 pub struct OrbitCameraPlugin;
 
@@ -19,6 +19,8 @@ impl Plugin for OrbitCameraPlugin {
         app.insert_resource(AutoRotate(true)).add_systems(
             Update,
             (
+                // Not while typing in the sidebar (e.g. a space in search).
+                toggle_pause.run_if(not(egui_wants_any_keyboard_input)),
                 orbit_input.run_if(not(egui_wants_any_pointer_input)),
                 coast,
                 apply_camera_transform,
@@ -84,6 +86,25 @@ fn track_velocity(previous: f32, delta_radians: f32, dt: f32) -> f32 {
     }
     let instant = delta_radians / dt;
     (previous + (instant - previous) * VELOCITY_SMOOTHING).clamp(-MAX_SPIN, MAX_SPIN)
+}
+
+/// Space pauses/resumes rotation. Pausing also cancels any thrown spin, so
+/// the globe stops dead rather than coasting to a halt.
+fn toggle_pause(
+    keys: Res<ButtonInput<KeyCode>>,
+    mut auto: ResMut<AutoRotate>,
+    mut q: Query<&mut OrbitCamera>,
+) {
+    if !keys.just_pressed(KeyCode::Space) {
+        return;
+    }
+    auto.0 = !auto.0;
+    if !auto.0 {
+        for mut cam in &mut q {
+            cam.yaw_velocity = 0.0;
+            cam.pitch_velocity = 0.0;
+        }
+    }
 }
 
 /// While dragging: move with the mouse and remember how fast it's moving.

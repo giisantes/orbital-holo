@@ -28,7 +28,7 @@ then `cd client && cargo run --release` in a second terminal.
 Offline: save `https://celestrak.org/NORAD/elements/gp.php?GROUP=active&FORMAT=json`
 once and run `cargo run --release -- path/to/active.json`.
 
-Controls: left-drag to rotate (let go mid-drag to throw it), scroll to zoom, `S` to show/hide Starlink, `C` to show/hide other mega-constellations (OneWeb, Kuiper, Qianfan), `H` to hide/show every satellite (leaving just the globe), `Tab` to show/hide the sidebar. The sidebar has checkboxes for every layer (stations, station orbits, Starlink, other constellations, other satellites) and for auto-rotate. The globe drifts slowly on its own (pausing while you hold the left button); turn this off with the Auto-rotate checkbox.
+Controls: left-drag to rotate (let go mid-drag to throw it), scroll to zoom, `Space` to pause/resume rotation, `S` to show/hide Starlink, `C` to show/hide other mega-constellations (OneWeb, Kuiper, Qianfan), `H` to hide/show every satellite (leaving just the globe), `Tab` to show/hide the sidebar. The sidebar has checkboxes for every layer (stations, station orbits, Starlink, other constellations, other satellites) and for auto-rotate. The globe drifts slowly on its own (pausing while you hold the left button); turn this off with the Auto-rotate checkbox.
 
 Colours: cyan (#00FFFF) = crewed stations (ISS, Tiangong) with their orbit drawn, amber = other satellites, dim blue = mega-constellations.
 

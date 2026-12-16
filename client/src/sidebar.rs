@@ -196,13 +196,14 @@ fn draw_sidebar(
             ui.add_space(12.0);
             ui.label(display("VIEW", 11.0));
             ui.checkbox(&mut auto_rotate.0, "Auto-rotate")
-                .on_hover_text("Pauses while you hold the left mouse button");
+                .on_hover_text("Toggle with Space. Pauses while you hold the left mouse button");
 
             ui.add_space(12.0);
             ui.label(display("CONTROLS", 11.0));
             for (key, action) in [
                 ("Drag", "Rotate"),
                 ("Scroll", "Zoom"),
+                ("Space", "Pause / resume rotation"),
                 ("S", "Starlink"),
                 ("C", "Other constellations"),
                 ("H", "Hide / show all satellites"),
