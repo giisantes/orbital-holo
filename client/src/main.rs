@@ -5,10 +5,14 @@
 //! Usage: `cargo run --release [-- <backend URL | path/to/gp.json>]`
 
 mod camera;
+mod catalog;
 mod earth;
+mod info_panel;
+mod links;
 mod orbit;
 mod picking;
 mod satellites;
+mod search;
 mod selection;
 mod sidebar;
 mod source;
@@ -29,6 +33,16 @@ fn main() {
         }
     };
     println!("Loaded {} satellites", sats.len());
+    // The catalogue only adds detail, so carry on without it if it's unavailable
+    // (e.g. the backend is still downloading it on first run).
+    let satcat = match source.load_satcat() {
+        Ok(records) => catalog::Satcat::from_records(records),
+        Err(e) => {
+            eprintln!("Catalogue unavailable, details will show as unknown: {e}");
+            catalog::Satcat::default()
+        }
+    };
+    println!("Loaded {} catalogue records", satcat.len());
 
     App::new()
         .add_plugins(DefaultPlugins.set(WindowPlugin {
@@ -38,9 +52,10 @@ fn main() {
         .add_plugins((
             camera::OrbitCameraPlugin,
             earth::EarthPlugin,
-            satellites::SatellitesPlugin::new(sats),
+            satellites::SatellitesPlugin::new(sats, satcat),
             sidebar::SidebarPlugin,
             selection::SelectionPlugin,
+            info_panel::InfoPanelPlugin,
         ))
         .add_systems(Startup, setup_camera)
         .run();

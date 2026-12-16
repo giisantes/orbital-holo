@@ -26,6 +26,12 @@ else
         fi
         sleep 1
     done
+    # The catalogue (launch dates, owners) can arrive a little later on first
+    # run. Wait briefly for it, but the globe works without it.
+    for _ in $(seq 1 30); do
+        curl -sf -o /dev/null "http://$ADDR/api/satcat" && break
+        sleep 1
+    done
 fi
 
 (cd client && cargo run --release)

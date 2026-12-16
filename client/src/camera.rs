@@ -3,6 +3,7 @@
 //! - Momentum: letting go mid-drag "throws" the globe; the spin then eases out.
 //! - Auto-rotate: while on (sidebar checkbox or Space), the camera drifts slowly,
 //!   pausing only while the left button is held. Momentum adds on top of it.
+//! - Fly-to: `FlyTo` swings the camera round to face a satellite (used by search).
 
 use bevy::{
     input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll},
@@ -16,13 +17,14 @@ impl Plugin for OrbitCameraPlugin {
     fn build(&self, app: &mut App) {
         // Dragging or scrolling over the sidebar shouldn't spin the globe, but
         // momentum, auto-rotate and placing the camera always run.
-        app.insert_resource(AutoRotate(true)).add_systems(
+        app.insert_resource(AutoRotate(true)).init_resource::<FlyTo>().add_systems(
             Update,
             (
                 // Not while typing in the sidebar (e.g. a space in search).
                 toggle_pause.run_if(not(egui_wants_any_keyboard_input)),
                 orbit_input.run_if(not(egui_wants_any_pointer_input)),
                 coast,
+                fly_to,
                 apply_camera_transform,
             )
                 .chain(),
@@ -50,6 +52,16 @@ impl Default for OrbitCamera {
 /// button pauses it; letting go resumes it.
 #[derive(Resource)]
 pub struct AutoRotate(pub bool);
+
+/// Request to turn the camera to face a catalogue index. Cleared when the
+/// camera arrives or the user grabs the globe.
+#[derive(Resource, Default)]
+pub struct FlyTo(pub Option<usize>);
+
+/// Fraction of the remaining angle covered per second while flying; gives a
+/// fast start and gentle arrival, about a second overall.
+const FLY_RATE: f32 = 5.0;
+const FLY_DONE_RADIANS: f32 = 0.002;
 
 /// Radians per second: one lap of the globe in about two minutes.
 const AUTO_ROTATE_SPEED: f32 = 0.05;
@@ -86,6 +98,52 @@ fn track_velocity(previous: f32, delta_radians: f32, dt: f32) -> f32 {
     }
     let instant = delta_radians / dt;
     (previous + (instant - previous) * VELOCITY_SMOOTHING).clamp(-MAX_SPIN, MAX_SPIN)
+}
+
+/// Camera yaw and pitch that put `direction` (from the globe's centre) in the
+/// middle of the view. Inverse of the placement in `apply_camera_transform`.
+pub fn look_angles(direction: Vec3) -> (f32, f32) {
+    let d = direction.normalize_or_zero();
+    (d.x.atan2(d.z), d.y.clamp(-1.0, 1.0).asin().clamp(-PITCH_LIMIT, PITCH_LIMIT))
+}
+
+/// Shortest signed angle from `from` to `to`, in (-π, π].
+fn angle_diff(from: f32, to: f32) -> f32 {
+    let d = (to - from).rem_euclid(std::f32::consts::TAU);
+    if d > std::f32::consts::PI { d - std::f32::consts::TAU } else { d }
+}
+
+fn fly_to(
+    time: Res<Time>,
+    buttons: Res<ButtonInput<MouseButton>>,
+    mut request: ResMut<FlyTo>,
+    dots: Query<(&crate::satellites::SatelliteDot, &Transform), Without<OrbitCamera>>,
+    mut q: Query<&mut OrbitCamera>,
+) {
+    let Some(index) = request.0 else { return };
+    // Grabbing the globe cancels the flight.
+    if buttons.pressed(MouseButton::Left) {
+        request.0 = None;
+        return;
+    }
+    let Some((_, target)) = dots.iter().find(|(d, _)| d.0 == index) else {
+        request.0 = None;
+        return;
+    };
+    // The satellite keeps moving, so re-aim every frame.
+    let (yaw, pitch) = look_angles(target.translation);
+    let step = 1.0 - (-FLY_RATE * time.delta_secs()).exp();
+    for mut cam in &mut q {
+        cam.yaw_velocity = 0.0;
+        cam.pitch_velocity = 0.0;
+        let dy = angle_diff(cam.yaw, yaw);
+        let dp = pitch - cam.pitch;
+        cam.yaw += dy * step;
+        cam.pitch += dp * step;
+        if dy.abs() < FLY_DONE_RADIANS && dp.abs() < FLY_DONE_RADIANS {
+            request.0 = None;
+        }
+    }
 }
 
 /// Space pauses/resumes rotation. Pausing also cancels any thrown spin, so
@@ -172,6 +230,24 @@ mod tests {
         assert!(should_auto_rotate(true, false), "spins when idle");
         assert!(!should_auto_rotate(true, true), "still while held");
         assert!(!should_auto_rotate(false, false), "toggle off stays off");
+    }
+
+    #[test]
+    fn look_angles_point_the_camera_at_the_target() {
+        for dir in [Vec3::new(1.0, 0.2, 0.0), Vec3::new(-0.3, -0.5, -0.8), Vec3::Z] {
+            let (yaw, pitch) = look_angles(dir);
+            // Same placement as apply_camera_transform: camera sits along `dir`.
+            let cam = Quat::from_euler(EulerRot::YXZ, yaw, -pitch, 0.0) * Vec3::Z;
+            // Compare vectors directly: angle_between uses acos, imprecise near 0 in f32.
+            assert!((cam - dir.normalize()).length() < 1e-5, "{dir} -> {cam}");
+        }
+    }
+
+    #[test]
+    fn yaw_takes_the_short_way_round() {
+        let d = angle_diff(3.0, -3.0);
+        assert!((d - (std::f32::consts::TAU - 6.0)).abs() < 1e-5, "{d}");
+        assert!((angle_diff(0.0, 1.0) - 1.0).abs() < 1e-6);
     }
 
     #[test]

@@ -7,7 +7,9 @@
 use bevy::prelude::*;
 use bevy_egui::{EguiContexts, EguiPlugin, EguiPrimaryContextPass, egui};
 
-use crate::camera::AutoRotate;
+use crate::camera::{AutoRotate, FlyTo};
+use crate::search;
+use crate::selection::Selection;
 use crate::orbit::Category;
 use crate::satellites::{Catalogue, ViewFilter};
 
@@ -19,15 +21,20 @@ const EXO2: &[u8] = include_bytes!("../assets/fonts/Exo2.ttf");
 const DISPLAY_FONT: &str = "orbitron";
 const BODY_FONT: &str = "exo2";
 
-const ACCENT: egui::Color32 = egui::Color32::from_rgb(0x00, 0xFF, 0xFF);
-const PANEL_BG: egui::Color32 = egui::Color32::from_rgba_premultiplied(0, 12, 18, 225);
+pub const ACCENT: egui::Color32 = egui::Color32::from_rgb(0x00, 0xFF, 0xFF);
+pub const PANEL_BG: egui::Color32 = egui::Color32::from_rgba_premultiplied(0, 12, 18, 225);
 
 pub struct SidebarPlugin;
 
 impl Plugin for SidebarPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(EguiPlugin::default())
-            .insert_resource(SidebarState { open: true })
+            .insert_resource(SidebarState {
+                open: true,
+                query: String::new(),
+                results: Vec::new(),
+                results_for: String::new(),
+            })
             .add_systems(Startup, count_categories)
             .add_systems(Update, toggle_sidebar_key)
             .init_resource::<FontsReady>()
@@ -38,7 +45,13 @@ impl Plugin for SidebarPlugin {
 #[derive(Resource)]
 struct SidebarState {
     open: bool,
+    query: String,
+    /// Results for `results_for`, recomputed only when the query changes.
+    results: Vec<usize>,
+    results_for: String,
 }
+
+const MAX_RESULTS: usize = 8;
 
 /// How many satellites are in each layer, shown next to the toggles.
 #[derive(Resource, Default)]
@@ -65,11 +78,11 @@ fn count_categories(mut commands: Commands, catalogue: Res<Catalogue>) {
 /// egui applies `set_fonts` from the *next* frame, so the sidebar must not
 /// use Orbitron until a frame after it was registered (doing so panics).
 #[derive(Resource, Default)]
-struct FontsReady(bool);
+pub struct FontsReady(pub bool);
 
 /// Registers Orbitron as a named font family, once. Runs after `draw_sidebar`,
 /// so the first frame draws nothing and every later frame has the font.
-fn install_fonts(mut contexts: EguiContexts, mut ready: ResMut<FontsReady>) -> Result {
+pub fn install_fonts(mut contexts: EguiContexts, mut ready: ResMut<FontsReady>) -> Result {
     if ready.0 {
         return Ok(());
     }
@@ -99,7 +112,7 @@ fn font_definitions() -> egui::FontDefinitions {
 }
 
 /// Heading-style text in Orbitron.
-fn display(text: &str, size: f32) -> egui::RichText {
+pub fn display(text: &str, size: f32) -> egui::RichText {
     egui::RichText::new(text)
         .family(egui::FontFamily::Name(DISPLAY_FONT.into()))
         .size(size)
@@ -122,6 +135,9 @@ fn draw_sidebar(
     mut state: ResMut<SidebarState>,
     mut filter: ResMut<ViewFilter>,
     mut auto_rotate: ResMut<AutoRotate>,
+    mut selection: ResMut<Selection>,
+    mut fly_to: ResMut<FlyTo>,
+    catalogue: Res<Catalogue>,
     counts: Option<Res<CategoryCounts>>,
     fonts: Res<FontsReady>,
 ) -> Result {
@@ -161,6 +177,41 @@ fn draw_sidebar(
             });
             ui.separator();
 
+            ui.label(display("SEARCH", 11.0));
+            ui.add(
+                egui::TextEdit::singleline(&mut state.query)
+                    .hint_text("Name, NORAD ID or designator")
+                    .desired_width(f32::INFINITY),
+            );
+            if state.query != state.results_for {
+                state.results = search::search(&catalogue.0, &state.query, MAX_RESULTS);
+                state.results_for = state.query.clone();
+            }
+            let mut picked = None;
+            for &i in &state.results {
+                let sat = &catalogue.0[i];
+                let label = format!("{}  ·  {}", sat.name, sat.norad_id);
+                if ui.selectable_label(selection.selected == Some(i), label).clicked() {
+                    picked = Some(i);
+                }
+            }
+            if !state.query.trim().is_empty() && state.results.is_empty() {
+                ui.label(egui::RichText::new("No matches").weak());
+            }
+            if let Some(i) = picked {
+                // Make sure the result is visible, then select it and face it.
+                filter.show_satellites = true;
+                match catalogue.0[i].category {
+                    Category::Station => filter.show_stations = true,
+                    Category::Starlink => filter.show_starlink = true,
+                    Category::MegaConstellation => filter.show_mega_constellations = true,
+                    Category::Other => filter.show_other = true,
+                }
+                selection.selected = Some(i);
+                fly_to.0 = Some(i);
+            }
+
+            ui.add_space(12.0);
             ui.label(display("LAYERS", 11.0));
             ui.checkbox(&mut filter.show_satellites, "Show satellites")
                 .on_hover_text("Untick to leave just the globe. Toggle with H");

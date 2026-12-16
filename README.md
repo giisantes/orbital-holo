@@ -7,7 +7,7 @@ its details: name, crew, mass, size, speed and launch date.
 | Part | Tech | Job |
 |---|---|---|
 | `client/` | Rust, [Bevy](https://bevyengine.org) 0.19, `sgp4`, `rayon` | Renders the globe and works out satellite positions |
-| `backend/` | Go (standard library only) | Fetches orbital data from CelesTrak a few times a day, caches it and serves it to the client |
+| `backend/` | Go (standard library only) | Fetches orbital data (every 6 h) and the satellite catalogue (daily) from CelesTrak, caches them and serves them to the client |
 
 ## Running it
 
@@ -28,7 +28,7 @@ then `cd client && cargo run --release` in a second terminal.
 Offline: save `https://celestrak.org/NORAD/elements/gp.php?GROUP=active&FORMAT=json`
 once and run `cargo run --release -- path/to/active.json`.
 
-Controls: hover a dot to see its name, click it to select it (ring, label and orbit), `Esc` to clear; left-drag to rotate (let go mid-drag to throw it), scroll to zoom, `Space` to pause/resume rotation, `S` to show/hide Starlink, `C` to show/hide other mega-constellations (OneWeb, Kuiper, Qianfan), `H` to hide/show every satellite (leaving just the globe), `Tab` to show/hide the sidebar. The sidebar has checkboxes for every layer (stations, station orbits, Starlink, other constellations, other satellites) and for auto-rotate. The globe drifts slowly on its own (pausing while you hold the left button); turn this off with the Auto-rotate checkbox.
+Controls: hover a dot to see its name, click it to select it (ring, label, orbit and an info panel with what it is, where it is right now, its orbit and links to find out more), `Esc` to clear; search by name, NORAD ID or designator in the sidebar to select a satellite and swing the camera to it; left-drag to rotate (let go mid-drag to throw it), scroll to zoom, `Space` to pause/resume rotation, `S` to show/hide Starlink, `C` to show/hide other mega-constellations (OneWeb, Kuiper, Qianfan), `H` to hide/show every satellite (leaving just the globe), `Tab` to show/hide the sidebar. The sidebar has checkboxes for every layer (stations, station orbits, Starlink, other constellations, other satellites) and for auto-rotate. The globe drifts slowly on its own (pausing while you hold the left button); turn this off with the Auto-rotate checkbox.
 
 Colours: cyan (#00FFFF) = crewed stations (ISS, Tiangong) with their orbit drawn, amber = other satellites, dim blue = mega-constellations.
 
@@ -53,20 +53,29 @@ The backend means visitors never hit CelesTrak directly; it refreshes at most ev
 - `camera.rs`: orbit camera controls (drag, throw momentum, auto-rotate)
 - `picking.rs`: pure screen-space picking maths (nearest dot, Earth occlusion, click vs drag)
 - `selection.rs`: hover and click selection, rings, labels, selected orbit
+- `info_panel.rs`: details panel for the selected satellite
+- `catalog.rs`: SATCAT records (launch date, owner, type, size) joined by NORAD ID
+- `search.rs`: ranked search by name, NORAD ID or designator
+- `links.rs`: "find out more" links (Heavens-Above, N2YO, In-The-Sky.org) built only from the NORAD ID
 - `sidebar.rs`: collapsible sidebar (egui) with layer toggles
 
 ## Roadmap
 
 - [x] **M1**: globe + all active satellites moving live
-- [ ] **M2**: real Earth and interaction
+- [x] **M2**: real Earth and interaction
   - [x] glowing coastlines + lat/long grid, globe rotates with real sidereal time
   - [x] collapsible sidebar with layer toggles, hide-all, auto-rotate with momentum
   - [x] click to select, hover names
-  - [ ] info panel (speed, altitude, position, launch date, owner from SATCAT) and search by name / NORAD ID
+  - [x] info panel (speed, altitude, position, launch date, owner from SATCAT) and search by name / NORAD ID
+- [ ] **Web**: WebAssembly build on GitHub Pages, touch controls (drag, pinch, tap), orbital data
+  refreshed by a scheduled GitHub Action so no server is needed
+- [ ] **What's above me?** (simple mode): your location, upcoming visible passes in plain words
+  ("ISS, north-west, bright, next 3 minutes"), a simple sky view, and a spotting guide: a small
+  star chart with constellation lines showing the satellite's track and times across the sky
 - [ ] **M3**: zoom animation, hologram shader, 3D models (NASA models + generic ones by type)
-- [ ] **M4**: mass/size from GCAT, crew info, debris toggle, upcoming launches, WebAssembly build
-- [ ] **M5**: analysis mode (off by default, enabled in settings) for hobbyist astronomers and students
-  - pass predictions for your location (rise/peak/set, direction, visible or not), az/el sky view
+- [ ] **M4**: mass/size from GCAT, crew info, debris toggle, upcoming launches
+- [ ] **M5**: advanced mode (off by default, enabled in settings) for hobbyists and professionals
+  - precise pass predictions and az/el, RA/Dec along the track for telescope users
   - orbital elements and derived values, data age, ground tracks, day/night terminator and Earth's shadow, coverage footprint
   - close approaches between objects, CSV/OMM export
   - **uncertainty on every number**: the backend keeps orbital-data history and measures prediction
