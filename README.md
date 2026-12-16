@@ -63,10 +63,15 @@ The backend means visitors never hit CelesTrak directly; it refreshes at most ev
   - [x] collapsible sidebar with layer toggles, hide-all, auto-rotate with momentum
   - [x] click to select, hover names
   - [ ] info panel (speed, altitude, position, launch date, owner from SATCAT) and search by name / NORAD ID
+- [ ] **Web**: WebAssembly build on GitHub Pages, touch controls (drag, pinch, tap), orbital data
+  refreshed by a scheduled GitHub Action so no server is needed
+- [ ] **What's above me?** (simple mode): your location, upcoming visible passes in plain words
+  ("ISS, north-west, bright, next 3 minutes"), a simple sky view, and a spotting guide: a small
+  star chart with constellation lines showing the satellite's track and times across the sky
 - [ ] **M3**: zoom animation, hologram shader, 3D models (NASA models + generic ones by type)
-- [ ] **M4**: mass/size from GCAT, crew info, debris toggle, upcoming launches, WebAssembly build
-- [ ] **M5**: analysis mode (off by default, enabled in settings) for hobbyist astronomers and students
-  - pass predictions for your location (rise/peak/set, direction, visible or not), az/el sky view
+- [ ] **M4**: mass/size from GCAT, crew info, debris toggle, upcoming launches
+- [ ] **M5**: advanced mode (off by default, enabled in settings) for hobbyists and professionals
+  - precise pass predictions and az/el, RA/Dec along the track for telescope users
   - orbital elements and derived values, data age, ground tracks, day/night terminator and Earth's shadow, coverage footprint
   - close approaches between objects, CSV/OMM export
   - **uncertainty on every number**: the backend keeps orbital-data history and measures prediction
