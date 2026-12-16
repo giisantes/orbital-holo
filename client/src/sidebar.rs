@@ -60,12 +60,19 @@ pub struct SidebarPlugin;
 impl Plugin for SidebarPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(EguiPlugin::default())
+            // egui gets a dedicated full-window camera (see main.rs) rather
+            // than attaching to the first camera, the viewport-limited globe.
+            .insert_resource(bevy_egui::EguiGlobalSettings {
+                auto_create_primary_context: false,
+                ..Default::default()
+            })
             .insert_resource(SidebarState {
                 open: true,
                 query: String::new(),
                 results: Vec::new(),
                 results_for: String::new(),
                 last_selected: None,
+                user_chose: false,
             })
             .add_systems(Update, count_categories.run_if(resource_changed::<Catalogue>))
             .add_systems(EguiPrimaryContextPass, draw_load_status)
@@ -85,6 +92,10 @@ struct SidebarState {
     results_for: String,
     /// Selection seen last frame, to notice when a new satellite is picked.
     last_selected: Option<usize>,
+    /// Until the user opens or closes the sidebar themselves, it follows the
+    /// window size: closed on narrow windows, open on wide ones. (In the
+    /// browser the canvas only reaches its real size a moment after start.)
+    user_chose: bool,
 }
 
 const MAX_RESULTS: usize = 8;
@@ -210,6 +221,7 @@ fn toggle_sidebar_key(
     let typing = contexts.ctx_mut().is_ok_and(|ctx| ctx.egui_wants_keyboard_input());
     if !typing && keys.just_pressed(KeyCode::Tab) {
         state.open = !state.open;
+        state.user_chose = true;
     }
 }
 
@@ -231,6 +243,11 @@ fn draw_sidebar(
     let ctx = contexts.ctx_mut()?;
     let Some(counts) = counts else { return Ok(()) };
     let window_width = ctx.viewport_rect().width();
+
+    // Phones and other narrow windows start with the globe, not the sidebar.
+    if !state.user_chose {
+        state.open = !layout::is_narrow(window_width);
+    }
 
     // On narrow windows there isn't room for both panels: picking a satellite
     // tucks the sidebar away so its details are visible. Tab or ☰ reopens it.
@@ -361,7 +378,7 @@ fn draw_sidebar(
                 ("Tab", "Show / hide sidebar"),
                 ("Touch", "Drag to rotate, pinch to zoom, tap to select"),
             ] {
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     ui.label(egui::RichText::new(key).monospace().color(ACCENT));
                     ui.label(action);
                 });
@@ -370,6 +387,9 @@ fn draw_sidebar(
         });
 
     rects.sidebar = shown.map(|r| r.response.rect);
+    if close_clicked {
+        state.user_chose = true;
+    }
     state.open = open && !close_clicked;
 
     // When collapsed, leave a small button to bring the sidebar back.
@@ -380,6 +400,7 @@ fn draw_sidebar(
             .show(ctx, |ui| {
                 if ui.button("☰").on_hover_text("Show sidebar (Tab)").clicked() {
                     state.open = true;
+                    state.user_chose = true;
                 }
             });
         rects.open_button = Some(area.response.rect);

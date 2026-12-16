@@ -68,4 +68,22 @@ fn setup_camera(mut commands: Commands) {
         camera::OrbitCamera::default(),
         Transform::default(),
     ));
+    // The panels get their own camera covering the whole window, drawn on top.
+    // The globe camera's viewport is shrunk to the space the panels leave, and
+    // egui drawn through that camera would be clipped to it.
+    // It renders into its own transparent image, which is alpha-blended over
+    // the globe; otherwise it would replace the globe's (HDR) output.
+    commands.spawn((
+        Camera2d,
+        Camera {
+            order: 1,
+            clear_color: ClearColorConfig::Custom(Color::NONE),
+            output_mode: bevy::camera::CameraOutputMode::Write {
+                blend_state: Some(bevy::render::render_resource::BlendState::ALPHA_BLENDING),
+                clear_color: ClearColorConfig::None,
+            },
+            ..default()
+        },
+        bevy_egui::PrimaryEguiContext,
+    ));
 }
