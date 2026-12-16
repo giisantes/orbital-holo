@@ -37,11 +37,13 @@ To build and try it locally (with the backend's cached data):
 ```sh
 rustup target add wasm32-unknown-unknown
 cargo install wasm-bindgen-cli --version 0.2.130   # must match client/Cargo.lock
+sudo pacman -S binaryen                            # wasm-opt 120+ (older versions break the build)
 ./web/build.sh && python3 -m http.server -d web/dist 8000   # then open localhost:8000
 ```
 
 On the web, orbit maths runs on one core (browsers only allow threads with headers
-GitHub Pages can't set), which is why updates are spread across frames.
+GitHub Pages can't set), which is why updates are spread across frames. The
+download is about 11 MB compressed; Bevy is trimmed to the features the app uses.
 
 Offline: save `https://celestrak.org/NORAD/elements/gp.php?GROUP=active&FORMAT=json`
 once and run `cargo run --release -- path/to/active.json`.

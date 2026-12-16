@@ -36,12 +36,19 @@ jobs:
         with:
           workspaces: client
 
-      - name: Install wasm-bindgen (same version as Cargo.lock) and wasm-opt
+      - name: Install wasm-bindgen (same version as Cargo.lock)
         run: |
           version=$(grep -A1 '^name = "wasm-bindgen"$' client/Cargo.lock | sed -n 's/^version = "\(.*\)"/\1/p')
           echo "wasm-bindgen $version"
           cargo install wasm-bindgen-cli --version "$version" --locked
-          sudo apt-get update -q && sudo apt-get install -y -q binaryen
+
+      - name: Install a current wasm-opt
+        # Ubuntu's packaged binaryen is too old and corrupts this build.
+        env:
+          BINARYEN: version_132
+        run: |
+          curl -sSfL "https://github.com/WebAssembly/binaryen/releases/download/$BINARYEN/binaryen-$BINARYEN-x86_64-linux.tar.gz" | tar xz -C "$RUNNER_TEMP"
+          echo "WASM_OPT=$RUNNER_TEMP/binaryen-$BINARYEN/bin/wasm-opt" >> "$GITHUB_ENV"
 
       - name: Build
         run: ./web/build.sh
