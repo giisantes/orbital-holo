@@ -78,7 +78,7 @@ pub fn look_angles(obs: Observer, target: [f64; 3], t: &NaiveDateTime) -> (f64, 
 /// Almanac low-precision formula: about 0.01° accurate, which is far more than
 /// day/night and shadow tests need.
 pub fn sun_position_km(t: &NaiveDateTime) -> [f64; 3] {
-    let j2000 = NaiveDateTime::parse_from_str("2000-01-01 12:00:00", "%Y-%m-%d %H:%M:%S").expect("valid");
+    let j2000 = crate::orbit::j2000();
     let n = (*t - j2000).num_milliseconds() as f64 / 86_400_000.0;
     let mean_lon = (280.460 + 0.985_647_4 * n).rem_euclid(360.0);
     let g = (357.528 + 0.985_600_3 * n).rem_euclid(360.0).to_radians();
@@ -132,14 +132,17 @@ pub fn find_passes(
     step_secs: i64,
 ) -> Vec<Pass> {
     let elevation_at = |t: &NaiveDateTime| sat.state_at(t).map(|s| look_angles(obs, s.position_km, t));
-    let steps = (hours * 3600.0 / step_secs as f64) as i64;
+    let end = *start + Duration::milliseconds((hours * 3_600_000.0) as i64);
     let mut passes = Vec::new();
     let mut prev: Option<(NaiveDateTime, f64)> = None;
     let mut current: Option<(NaiveDateTime, f64, f64, NaiveDateTime)> = None; // rise, rise az, max el, time of max
+    let mut t = *start;
 
-    for k in 0..=steps {
-        let t = *start + Duration::seconds(k * step_secs);
-        let Some((az, el)) = elevation_at(&t) else { continue };
+    while t <= end {
+        let Some((az, el)) = elevation_at(&t) else {
+            t += Duration::seconds(step_secs);
+            continue;
+        };
         let above = el >= MIN_ELEVATION_DEG;
         match (&mut current, above) {
             (None, true) => {
@@ -184,8 +187,42 @@ pub fn find_passes(
             (None, false) => {}
         }
         prev = Some((t, el));
+        // Never jump past the end of the window: a satellite rising just
+        // before the end would otherwise be skipped.
+        let next = t + Duration::seconds(next_step(el, step_secs));
+        t = if t < end && next > end { end } else { next };
+    }
+    // A pass still in progress when the window ends counts, ending there.
+    if let Some((rise, rise_az, max_el, _)) = current {
+        let set_az = elevation_at(&end).map(|(a, _)| a).unwrap_or(rise_az);
+        passes.push(Pass {
+            index,
+            rise,
+            set: end,
+            max_elevation_deg: max_el,
+            rise_azimuth_deg: rise_az,
+            set_azimuth_deg: set_az,
+            visible_to_eye: false,
+        });
     }
     passes
+}
+
+/// Fastest a satellite's elevation can change while it's below the horizon,
+/// with a wide safety margin (low orbits manage about 0.07°/s; higher ones less).
+const MAX_ELEVATION_RATE_DEG_PER_S: f64 = 0.25;
+const MAX_STEP_SECS: i64 = 600;
+
+/// How far to jump to the next check. Far below the horizon a satellite can't
+/// possibly reach the 10° mask within a minute, so skip ahead by the least
+/// time it would need; near or above the horizon, use the normal step. This
+/// cuts the work several-fold without missing passes (see tests).
+fn next_step(elevation_deg: f64, step_secs: i64) -> i64 {
+    if elevation_deg >= 0.0 {
+        return step_secs;
+    }
+    let least_time_to_rise = (MIN_ELEVATION_DEG - elevation_deg) / MAX_ELEVATION_RATE_DEG_PER_S;
+    (least_time_to_rise as i64).clamp(step_secs, MAX_STEP_SECS)
 }
 
 /// Ternary search for the highest elevation within one step either side of
@@ -302,6 +339,76 @@ mod tests {
         }
     }
 
+    /// Reference: plain scan every `step` seconds. Returns each pass's rise
+    /// time and duration (a pass still up at the end is cut off there).
+    fn exhaustive_passes(sat: &Satellite, obs: Observer, start: &NaiveDateTime, hours: f64, step: i64) -> Vec<(NaiveDateTime, i64)> {
+        let mut out = Vec::new();
+        let mut up_since: Option<NaiveDateTime> = None;
+        let n = (hours * 3600.0 / step as f64) as i64;
+        for k in 0..=n {
+            let t = *start + Duration::seconds(k * step);
+            let up = sat.state_at(&t).is_some_and(|s| look_angles(obs, s.position_km, &t).1 >= MIN_ELEVATION_DEG);
+            match (up, up_since) {
+                (true, None) => up_since = Some(t),
+                (false, Some(r)) => {
+                    out.push((r, (t - r).num_seconds()));
+                    up_since = None;
+                }
+                _ => {}
+            }
+        }
+        if let Some(r) = up_since {
+            out.push((r, (*start + Duration::seconds(n * step) - r).num_seconds()));
+        }
+        out
+    }
+
+    #[test]
+    fn adaptive_steps_miss_no_passes() {
+        // Many orbits (LEO to GEO, all inclinations) and places: every pass a
+        // 10-second scan finds that lasts at least 90 s must be found, including
+        // passes cut off by the end of the window. (Grazing passes shorter than
+        // the 1-minute step can be missed; they barely clear the 10° mask.)
+        let base = sat_json_template();
+        let mut checked = 0;
+        for (i, (mm, incl)) in [(15.5, 51.6), (14.2, 98.0), (16.0, 28.5), (12.5, 65.0), (2.0, 55.0), (1.0027, 0.1), (15.0, 87.0), (13.8, 45.0)].into_iter().enumerate() {
+            for (j, lat) in [-60.0, -20.0, 0.0, 35.0, 51.5, 70.0].into_iter().enumerate() {
+                let json = base.replace("{mm}", &mm.to_string()).replace("{incl}", &incl.to_string()).replace("{raan}", &((i * 47 + j * 13) % 360).to_string());
+                let sat = Satellite::new(serde_json::from_str(&json).unwrap()).unwrap();
+                let obs = Observer { lat_deg: lat, lon_deg: (j as f64) * 50.0 - 120.0 };
+                let ours = find_passes(0, &sat, obs, &sat.epoch(), 12.0, 60);
+                for (rise, secs) in exhaustive_passes(&sat, obs, &sat.epoch(), 12.0, 10) {
+                    if secs < 90 {
+                        continue;
+                    }
+                    let found = ours.iter().any(|p| (p.rise - rise).num_seconds().abs() <= 15);
+                    assert!(found, "missed {secs} s pass at {rise} (mean motion {mm}, incl {incl}, lat {lat})");
+                    checked += 1;
+                }
+            }
+        }
+        assert!(checked > 20, "the sample should include plenty of passes ({checked})");
+    }
+
+    #[test]
+    fn pass_rising_just_before_the_window_ends_is_kept() {
+        // Regression: a big step used to jump past the end of the window.
+        let json = sat_json_template().replace("{mm}", "15.5").replace("{incl}", "51.6").replace("{raan}", "0");
+        let sat = Satellite::new(serde_json::from_str(&json).unwrap()).unwrap();
+        let obs = Observer { lat_deg: 51.5, lon_deg: -0.13 };
+        let all = find_passes(0, &sat, obs, &sat.epoch(), 24.0, 60);
+        let first = all.first().expect("passes in 24 h");
+        // End the window a minute after that pass rises.
+        let hours = ((first.rise - sat.epoch()).num_seconds() + 60) as f64 / 3600.0;
+        let cut = find_passes(0, &sat, obs, &sat.epoch(), hours, 60);
+        assert_eq!(cut.len(), 1, "the cut-off pass should still be reported");
+        assert!((cut[0].rise - first.rise).num_seconds().abs() <= 2);
+    }
+
+    fn sat_json_template() -> String {
+        r#"{"OBJECT_NAME":"T","OBJECT_ID":"2020-001A","EPOCH":"2026-03-01T00:00:00.000000","MEAN_MOTION":{mm},"ECCENTRICITY":0.001,"INCLINATION":{incl},"RA_OF_ASC_NODE":{raan},"ARG_OF_PERICENTER":10.0,"MEAN_ANOMALY":20.0,"EPHEMERIS_TYPE":0,"CLASSIFICATION_TYPE":"U","NORAD_CAT_ID":1,"ELEMENT_SET_NO":999,"REV_AT_EPOCH":1,"BSTAR":0.0001,"MEAN_MOTION_DOT":0,"MEAN_MOTION_DDOT":0}"#.to_owned()
+    }
+
     #[test]
     fn high_latitudes_rule_out_low_inclination_orbits() {
         let sat = iss(); // 51.6° inclination, ~420 km up: visible to roughly 65°
@@ -341,5 +448,28 @@ mod crosscheck {
             assert!(dr <= 6 && ds <= 6, "rise off by {dr}s, set off by {ds}s");
             assert!((p.max_elevation_deg - peak).abs() < 0.5, "peak {:.1} vs {peak}", p.max_elevation_deg);
         }
+    }
+}
+
+#[cfg(test)]
+mod bench {
+    use super::*;
+
+    /// cargo test bench_pass_search -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn bench_pass_search() {
+        let base = r#"{"OBJECT_NAME":"T","OBJECT_ID":"2020-001A","EPOCH":"2026-03-01T00:00:00.000000","MEAN_MOTION":{mm},"ECCENTRICITY":0.001,"INCLINATION":{incl},"RA_OF_ASC_NODE":{raan},"ARG_OF_PERICENTER":10.0,"MEAN_ANOMALY":20.0,"EPHEMERIS_TYPE":0,"CLASSIFICATION_TYPE":"U","NORAD_CAT_ID":1,"ELEMENT_SET_NO":999,"REV_AT_EPOCH":1,"BSTAR":0.0001,"MEAN_MOTION_DOT":0,"MEAN_MOTION_DDOT":0}"#;
+        let sats: Vec<Satellite> = (0..500)
+            .map(|i| {
+                let json = base.replace("{mm}", &format!("{}", 13.5 + (i % 20) as f64 * 0.12)).replace("{incl}", &format!("{}", (i * 7 % 100) as f64)).replace("{raan}", &format!("{}", i * 13 % 360));
+                Satellite::new(serde_json::from_str(&json).unwrap()).unwrap()
+            })
+            .collect();
+        let obs = Observer { lat_deg: 51.5, lon_deg: -0.13 };
+        let t0 = std::time::Instant::now();
+        let n: usize = sats.iter().map(|s| find_passes(0, s, obs, &s.epoch(), 12.0, 60).len()).sum();
+        let per_sat = t0.elapsed().as_secs_f64() * 1000.0 / sats.len() as f64;
+        println!("adaptive: {per_sat:.3} ms per satellite (12 h), {n} passes; 3,650 satellites = {:.2} s", per_sat * 3.65);
     }
 }

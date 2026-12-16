@@ -79,6 +79,9 @@ The backend means visitors never hit CelesTrak directly; it refreshes at most ev
 - `layout.rs`: responsive panel sizing (side panels on wide windows, bottom sheet on narrow ones)
 - `catalog.rs`: SATCAT records (launch date, owner, type, size) joined by NORAD ID
 - `search.rs`: ranked search by name, NORAD ID or designator
+- `passes.rs`: pass prediction (look angles, Sun position, Earth's shadow), checked against Skyfield
+- `above_me.rs`: "What's above me?" search, spread across frames; browser geolocation
+- `touch.rs`: touch gestures (drag, pinch, tap)
 - `links.rs`: "find out more" links (Heavens-Above, N2YO, In-The-Sky.org) built only from the NORAD ID
 - `sidebar.rs`: collapsible sidebar (egui) with layer toggles
 
@@ -90,11 +93,14 @@ The backend means visitors never hit CelesTrak directly; it refreshes at most ev
   - [x] collapsible sidebar with layer toggles, hide-all, auto-rotate with momentum
   - [x] click to select, hover names
   - [x] info panel (speed, altitude, position, launch date, owner from SATCAT) and search by name / NORAD ID
-- [ ] **Web**: WebAssembly build on GitHub Pages, touch controls (drag, pinch, tap), orbital data
+- [x] **Web**: WebAssembly build on GitHub Pages, touch controls (drag, pinch, tap), orbital data
   refreshed by a scheduled GitHub Action so no server is needed
-- [ ] **What's above me?** (simple mode): your location, upcoming visible passes in plain words
-  ("ISS, north-west, bright, next 3 minutes"), a simple sky view, and a spotting guide: a small
-  star chart with constellation lines showing the satellite's track and times across the sky
+- [ ] **What's above me?** (simple mode)
+  - [x] your location (browser location or latitude/longitude), passes over the next 12 h with
+    time, duration, peak height and direction, flagged when visible to the eye; click one to see it
+  - [ ] a simple sky view, and a spotting guide: a small star chart with constellation lines
+    showing the satellite's track and times across the sky
+  - [ ] place-name search (#2)
 - [ ] **M3**: zoom animation, hologram shader, 3D models (NASA models + generic ones by type)
 - [ ] **M4**: mass/size from GCAT, crew info, debris toggle, upcoming launches
 - [ ] **M5**: advanced mode (off by default, enabled in settings) for hobbyists and professionals

@@ -371,7 +371,7 @@ fn draw_sidebar(
                     text.append(&format!("{}\n", sat.name), 0.0, body.clone());
                     text.append(
                         &format!(
-                            "{local} · {} · {:.0} min · max {:.0}° · {} → {}",
+                            "{local} · {} · {:.0} min · max {:.0}° · {} to {}",
                             above_me::format_until((pass.rise - now).num_minutes()),
                             pass.duration_minutes(),
                             pass.max_elevation_deg,

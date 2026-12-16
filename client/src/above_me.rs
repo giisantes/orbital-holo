@@ -19,8 +19,9 @@ use crate::satellites::Catalogue;
 /// that reaches 10°; rise and set are then refined to a few seconds.
 pub const SEARCH_HOURS: f64 = 12.0;
 const STEP_SECS: i64 = 60;
-/// Work per frame: keeps frames smooth while a search runs (~16 ms per frame at 60 fps).
-const FRAME_BUDGET_MS: f64 = 4.0;
+/// Work per frame: about a third of a 60 fps frame, so the globe stays smooth
+/// while a search runs (a few seconds for all candidates on a phone).
+const FRAME_BUDGET_MS: f64 = 6.0;
 
 pub struct AboveMePlugin;
 
@@ -130,7 +131,8 @@ fn place_marker(
     let marker = commands
         .spawn((
             LocationMarker,
-            Mesh3d(meshes.add(Sphere::new(0.07).mesh().ico(2).unwrap())),
+            // Bigger than the satellite dots so it reads as "you are here".
+            Mesh3d(meshes.add(Sphere::new(0.14).mesh().ico(2).unwrap())),
             MeshMaterial3d(materials.add(StandardMaterial {
                 emissive: LinearRgba::rgb(0.0, 3.0, 3.0),
                 unlit: true,

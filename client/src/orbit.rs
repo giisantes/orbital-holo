@@ -169,13 +169,20 @@ pub fn teme_to_render(km: [f64; 3]) -> [f32; 3] {
     ]
 }
 
+/// The J2000 epoch, 2000-01-01 12:00 (UT). Built from numbers rather than
+/// parsed from text: it's used on every sidereal-time and Sun calculation.
+pub fn j2000() -> NaiveDateTime {
+    sgp4::chrono::NaiveDate::from_ymd_opt(2000, 1, 1)
+        .and_then(|d| d.and_hms_opt(12, 0, 0))
+        .expect("valid date")
+}
+
 /// Greenwich Mean Sidereal Time in radians: how far the Earth has turned
 /// relative to the stars. Rotating the globe by this angle about the render
 /// y-axis lines Earth-fixed features (coastlines) up with TEME positions.
 /// IAU-82 formula; UTC is used for UT1 (they differ by < 1 s, ~0.5 km at the equator).
 pub fn gmst_radians(t: &NaiveDateTime) -> f64 {
-    let j2000 = NaiveDateTime::parse_from_str("2000-01-01 12:00:00", "%Y-%m-%d %H:%M:%S")
-        .expect("valid constant");
+    let j2000 = crate::orbit::j2000();
     let jd_since_j2000 = (*t - j2000).num_milliseconds() as f64 / 86_400_000.0;
     let centuries = jd_since_j2000 / 36_525.0;
     let seconds = 67_310.548_41
