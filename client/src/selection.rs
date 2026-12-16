@@ -196,35 +196,62 @@ fn draw_labels(
 ) -> Result {
     let ctx = contexts.ctx_mut()?;
     let (camera, cam_tf) = *camera;
-    let tag = |ctx: &egui::Context, id: &str, at: Vec2, text: &str, strong: bool| {
-        egui::Area::new(egui::Id::new(id))
-            .fixed_pos(egui::pos2(at.x + 12.0, at.y - 10.0))
-            .order(egui::Order::Tooltip)
-            .interactable(false)
-            .show(ctx, |ui| {
-                egui::Frame::new()
-                    .fill(egui::Color32::from_rgba_premultiplied(0, 12, 18, 210))
-                    .stroke(egui::Stroke::new(1.0, egui::Color32::from_rgb(0, 255, 255).gamma_multiply(0.5)))
-                    .inner_margin(egui::Margin::symmetric(6, 3))
-                    .show(ui, |ui| {
-                        let t = egui::RichText::new(text).color(egui::Color32::WHITE);
-                        ui.label(if strong { t.strong() } else { t });
-                    });
-            });
-    };
-
     if let Some(i) = selection.selected {
         if let Some((_, tf)) = dots.iter().find(|(d, _)| d.0 == i) {
             let hidden = picking::hidden_behind_sphere(cam_tf.translation(), tf.translation, earth_radius());
             if let (false, Ok(p)) = (hidden, camera.world_to_viewport(cam_tf, tf.translation)) {
-                tag(ctx, "selected_label", p, &catalogue.0[i].name, true);
+                name_tag(ctx, "selected_label", p, &catalogue.0[i].name, true);
             }
         }
     }
     if let (Some(i), Some(cursor)) = (selection.hovered, window.cursor_position()) {
         if Some(i) != selection.selected {
-            tag(ctx, "hover_label", cursor, &catalogue.0[i].name, false);
+            name_tag(ctx, "hover_label", cursor, &catalogue.0[i].name, false);
         }
     }
     Ok(())
+}
+
+/// A small framed name beside a screen point. Returns the tag's screen rect.
+///
+/// Painted directly rather than laid out in an egui Area: an Area's width can
+/// be squeezed by the surrounding layout, which wrapped names one letter per
+/// line. `layout_no_wrap` cannot wrap, whatever the layout around it.
+fn name_tag(ctx: &egui::Context, id: &str, at: Vec2, text: &str, strong: bool) -> egui::Rect {
+    let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::new(id)));
+    let colour = if strong { egui::Color32::WHITE } else { egui::Color32::from_gray(220) };
+    let galley = painter.layout_no_wrap(text.to_owned(), egui::FontId::proportional(14.0), colour);
+    let padding = egui::vec2(6.0, 3.0);
+    let rect = egui::Rect::from_min_size(
+        egui::pos2(at.x + 12.0, at.y - 10.0),
+        galley.size() + 2.0 * padding,
+    );
+    painter.rect(
+        rect,
+        2.0,
+        egui::Color32::from_rgba_premultiplied(0, 12, 18, 210),
+        egui::Stroke::new(1.0, egui::Color32::from_rgb(0, 255, 255).gamma_multiply(0.5)),
+        egui::StrokeKind::Inside,
+    );
+    painter.galley(rect.min + padding, galley, colour);
+    rect
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn name_tag_is_one_line() {
+        let ctx = egui::Context::default();
+        let mut rect = egui::Rect::NOTHING;
+        // Run twice: egui sizes Areas on the frame after they first appear.
+        for _ in 0..2 {
+            ctx.begin_pass(Default::default());
+            rect = name_tag(&ctx, "t", Vec2::new(500.0, 300.0), "YAOGAN-36 03C", true);
+            ctx.end_pass().textures_delta.clear();
+        }
+        assert!(rect.width() > rect.height() * 3.0, "tag is {rect:?}");
+        assert!(rect.height() < 30.0, "tag wraps onto several lines: {rect:?}");
+    }
 }
