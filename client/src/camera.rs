@@ -1,6 +1,8 @@
 //! Orbit camera: left-drag rotates around the globe, scroll zooms.
-//! While auto-rotate is on, the camera drifts slowly around the globe, pausing
-//! only while the left button is held.
+//!
+//! - Momentum: letting go mid-drag "throws" the globe; the spin then eases out.
+//! - Auto-rotate: while on (sidebar checkbox), the camera drifts slowly,
+//!   pausing only while the left button is held. Momentum adds on top of it.
 
 use bevy::{
     input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll},
@@ -12,12 +14,13 @@ pub struct OrbitCameraPlugin;
 
 impl Plugin for OrbitCameraPlugin {
     fn build(&self, app: &mut App) {
-        // Dragging or scrolling over the sidebar shouldn't spin the globe.
+        // Dragging or scrolling over the sidebar shouldn't spin the globe, but
+        // momentum, auto-rotate and placing the camera always run.
         app.insert_resource(AutoRotate(true)).add_systems(
             Update,
             (
                 orbit_input.run_if(not(egui_wants_any_pointer_input)),
-                auto_rotate,
+                coast,
                 apply_camera_transform,
             )
                 .chain(),
@@ -30,11 +33,14 @@ pub struct OrbitCamera {
     pub yaw: f32,
     pub pitch: f32,
     pub distance: f32,
+    /// Spin carried after a drag, in radians per second.
+    pub yaw_velocity: f32,
+    pub pitch_velocity: f32,
 }
 
 impl Default for OrbitCamera {
     fn default() -> Self {
-        Self { yaw: 0.0, pitch: 0.3, distance: 30.0 }
+        Self { yaw: 0.0, pitch: 0.3, distance: 30.0, yaw_velocity: 0.0, pitch_velocity: 0.0 }
     }
 }
 
@@ -45,41 +51,60 @@ pub struct AutoRotate(pub bool);
 
 /// Radians per second: one lap of the globe in about two minutes.
 const AUTO_ROTATE_SPEED: f32 = 0.05;
+/// Radians of rotation per pixel dragged.
+const DRAG_SENSITIVITY: f32 = 0.005;
+/// How quickly a throw slows down (per second). Higher stops sooner:
+/// at 2.5 a throw loses ~92% of its speed in one second.
+const MOMENTUM_DAMPING: f32 = 2.5;
+/// Fastest a throw can spin, so a frantic flick doesn't blur the globe.
+const MAX_SPIN: f32 = 6.0;
+/// Weight of the newest frame when averaging drag speed. Averaging over a few
+/// frames stops one jittery frame deciding the throw.
+const VELOCITY_SMOOTHING: f32 = 0.4;
 
 const MIN_DISTANCE: f32 = 8.0;
 const MAX_DISTANCE: f32 = 120.0;
-
-fn auto_rotate(
-    time: Res<Time>,
-    auto: Res<AutoRotate>,
-    buttons: Res<ButtonInput<MouseButton>>,
-    mut q: Query<&mut OrbitCamera>,
-) {
-    if !should_auto_rotate(auto.0, buttons.pressed(MouseButton::Left)) {
-        return;
-    }
-    for mut cam in &mut q {
-        cam.yaw += AUTO_ROTATE_SPEED * time.delta_secs();
-    }
-}
+const PITCH_LIMIT: f32 = 1.5;
 
 /// Pure rule, kept separate so it can be unit-tested.
 fn should_auto_rotate(enabled: bool, left_held: bool) -> bool {
     enabled && !left_held
 }
 
-/// Holding the button without moving leaves the view still: only mouse
-/// motion changes the angles.
+/// Exponential decay of a spin over `dt` seconds. Frame-rate independent:
+/// two half-frames decay exactly as much as one full frame.
+fn decay(velocity: f32, dt: f32) -> f32 {
+    velocity * (-MOMENTUM_DAMPING * dt).exp()
+}
+
+/// Rolling average of drag speed, clamped to `MAX_SPIN`.
+fn track_velocity(previous: f32, delta_radians: f32, dt: f32) -> f32 {
+    if dt <= 0.0 {
+        return previous;
+    }
+    let instant = delta_radians / dt;
+    (previous + (instant - previous) * VELOCITY_SMOOTHING).clamp(-MAX_SPIN, MAX_SPIN)
+}
+
+/// While dragging: move with the mouse and remember how fast it's moving.
+/// Holding still while pressed brings the tracked speed to zero, so
+/// "grab, stop, release" doesn't throw.
 fn orbit_input(
+    time: Res<Time>,
     buttons: Res<ButtonInput<MouseButton>>,
     motion: Res<AccumulatedMouseMotion>,
     scroll: Res<AccumulatedMouseScroll>,
     mut q: Query<&mut OrbitCamera>,
 ) {
+    let dt = time.delta_secs();
     for mut cam in &mut q {
         if buttons.pressed(MouseButton::Left) {
-            cam.yaw -= motion.delta.x * 0.005;
-            cam.pitch = (cam.pitch + motion.delta.y * 0.005).clamp(-1.5, 1.5);
+            let d_yaw = -motion.delta.x * DRAG_SENSITIVITY;
+            let d_pitch = motion.delta.y * DRAG_SENSITIVITY;
+            cam.yaw += d_yaw;
+            cam.pitch = (cam.pitch + d_pitch).clamp(-PITCH_LIMIT, PITCH_LIMIT);
+            cam.yaw_velocity = track_velocity(cam.yaw_velocity, d_yaw, dt);
+            cam.pitch_velocity = track_velocity(cam.pitch_velocity, d_pitch, dt);
         }
         // Zoom proportionally so it feels the same near and far.
         cam.distance = (cam.distance * (1.0 - scroll.delta.y * 0.1))
@@ -87,8 +112,28 @@ fn orbit_input(
     }
 }
 
-/// Places the camera from its angles. Runs every frame, even over the sidebar,
-/// so auto-rotation never freezes.
+/// When not dragging: carry on with the thrown spin (easing out) plus the
+/// gentle auto-rotate drift.
+fn coast(
+    time: Res<Time>,
+    auto: Res<AutoRotate>,
+    buttons: Res<ButtonInput<MouseButton>>,
+    mut q: Query<&mut OrbitCamera>,
+) {
+    if buttons.pressed(MouseButton::Left) {
+        return;
+    }
+    let dt = time.delta_secs();
+    let drift = if should_auto_rotate(auto.0, false) { AUTO_ROTATE_SPEED } else { 0.0 };
+    for mut cam in &mut q {
+        cam.yaw += (cam.yaw_velocity + drift) * dt;
+        cam.pitch = (cam.pitch + cam.pitch_velocity * dt).clamp(-PITCH_LIMIT, PITCH_LIMIT);
+        cam.yaw_velocity = decay(cam.yaw_velocity, dt);
+        cam.pitch_velocity = decay(cam.pitch_velocity, dt);
+    }
+}
+
+/// Places the camera from its angles. Runs every frame, even over the sidebar.
 fn apply_camera_transform(mut q: Query<(&OrbitCamera, &mut Transform)>) {
     for (cam, mut transform) in &mut q {
         let rotation = Quat::from_euler(EulerRot::YXZ, cam.yaw, -cam.pitch, 0.0);
@@ -99,12 +144,35 @@ fn apply_camera_transform(mut q: Query<(&OrbitCamera, &mut Transform)>) {
 
 #[cfg(test)]
 mod tests {
-    use super::should_auto_rotate;
+    use super::*;
 
     #[test]
     fn pauses_only_while_held_and_respects_toggle() {
         assert!(should_auto_rotate(true, false), "spins when idle");
         assert!(!should_auto_rotate(true, true), "still while held");
         assert!(!should_auto_rotate(false, false), "toggle off stays off");
+    }
+
+    #[test]
+    fn throw_eases_out_independent_of_frame_rate() {
+        let one_step = decay(4.0, 1.0 / 30.0);
+        let two_steps = decay(decay(4.0, 1.0 / 60.0), 1.0 / 60.0);
+        assert!((one_step - two_steps).abs() < 1e-5);
+        assert!(decay(4.0, 2.0) < 0.05, "a throw has stopped after ~2 s");
+    }
+
+    #[test]
+    fn velocity_tracks_drag_and_stops_when_held_still() {
+        let dt = 1.0 / 60.0;
+        let mut v = 0.0;
+        for _ in 0..20 {
+            v = track_velocity(v, 0.05, dt); // steady 3 rad/s drag
+        }
+        assert!((v - 3.0).abs() < 0.01, "{v}");
+        for _ in 0..20 {
+            v = track_velocity(v, 0.0, dt); // button held, mouse still
+        }
+        assert!(v.abs() < 0.01, "holding still shouldn't throw: {v}");
+        assert_eq!(track_velocity(0.0, 10.0, dt), MAX_SPIN, "frantic flicks are capped");
     }
 }
