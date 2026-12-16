@@ -5,8 +5,10 @@
 //! the checkboxes can never disagree.
 
 use bevy::prelude::*;
+use chrono::TimeZone;
 use bevy_egui::{EguiContexts, EguiPlugin, EguiPrimaryContextPass, egui};
 
+use crate::above_me::{self, AboveMe, GeoInbox};
 use crate::camera::{AutoRotate, FlyTo};
 use crate::layout;
 use crate::search;
@@ -88,6 +90,19 @@ struct SidebarState {
 }
 
 const MAX_RESULTS: usize = 8;
+const MAX_PASSES_SHOWN: usize = 10;
+
+/// Turns on the layer a satellite belongs to (and the master switch), so a
+/// satellite picked from a list is actually visible.
+fn show_layer_of(filter: &mut ViewFilter, category: Category) {
+    filter.show_satellites = true;
+    match category {
+        Category::Station => filter.show_stations = true,
+        Category::Starlink => filter.show_starlink = true,
+        Category::MegaConstellation => filter.show_mega_constellations = true,
+        Category::Other => filter.show_other = true,
+    }
+}
 
 /// How many satellites are in each layer, shown next to the toggles.
 #[derive(Resource, Default)]
@@ -221,6 +236,8 @@ fn draw_sidebar(
     mut auto_rotate: ResMut<AutoRotate>,
     mut selection: ResMut<Selection>,
     mut fly_to: ResMut<FlyTo>,
+    mut above: ResMut<AboveMe>,
+    geo: Res<GeoInbox>,
     catalogue: Res<Catalogue>,
     counts: Option<Res<CategoryCounts>>,
     fonts: Res<FontsReady>,
@@ -296,15 +313,69 @@ fn draw_sidebar(
             if !state.query.trim().is_empty() && state.results.is_empty() {
                 ui.label(egui::RichText::new("No matches").weak());
             }
+            // "What's above me?": location, search, and upcoming passes.
+            ui.add_space(12.0);
+            ui.label(display("ABOVE ME", 11.0));
+            ui.horizontal(|ui| {
+                ui.label("Lat");
+                ui.add(egui::DragValue::new(&mut above.lat_input).speed(0.05).range(-90.0..=90.0).max_decimals(2));
+                ui.label("Lon");
+                ui.add(egui::DragValue::new(&mut above.lon_input).speed(0.05).range(-180.0..=180.0).max_decimals(2));
+            });
+            ui.horizontal(|ui| {
+                if above_me::GEOLOCATION_AVAILABLE
+                    && ui.button("Use my location").on_hover_text("Your browser will ask first").clicked()
+                {
+                    above_me::request_geolocation(&geo);
+                }
+                let searching = above.search.is_some();
+                if ui.add_enabled(!searching && !catalogue.0.is_empty(), egui::Button::new("Find passes")).clicked() {
+                    above.start(&catalogue);
+                }
+            });
+            if let Some(p) = above.progress() {
+                ui.add(egui::ProgressBar::new(p).text("Searching the next 12 h…"));
+            } else if let Some(m) = &above.message {
+                ui.label(egui::RichText::new(m).color(egui::Color32::from_rgb(255, 150, 120)));
+            } else if above.observer.is_some() {
+                let visible = above.results.iter().filter(|p| p.visible_to_eye).count();
+                ui.label(egui::RichText::new(format!(
+                    "{} passes in the next {} h, {visible} visible to the eye",
+                    above.results.len(),
+                    above_me::SEARCH_HOURS
+                )).weak());
+                let now = chrono::Utc::now().naive_utc();
+                for pass in above.results.iter().take(MAX_PASSES_SHOWN) {
+                    let sat = &catalogue.0[pass.index];
+                    let local = chrono::Local.from_utc_datetime(&pass.rise).format("%H:%M");
+                    let mut text = egui::text::LayoutJob::default();
+                    let body = egui::TextFormat { color: ui.visuals().text_color(), ..Default::default() };
+                    let weak = egui::TextFormat { color: ui.visuals().weak_text_color(), ..Default::default() };
+                    text.append(&format!("{}\n", sat.name), 0.0, body.clone());
+                    text.append(
+                        &format!(
+                            "{local} · {} · {:.0} min · max {:.0}° · {} → {}",
+                            above_me::format_until((pass.rise - now).num_minutes()),
+                            pass.duration_minutes(),
+                            pass.max_elevation_deg,
+                            crate::passes::compass(pass.rise_azimuth_deg),
+                            crate::passes::compass(pass.set_azimuth_deg),
+                        ),
+                        0.0,
+                        weak,
+                    );
+                    if pass.visible_to_eye {
+                        text.append(" · visible", 0.0, egui::TextFormat { color: ACCENT, ..Default::default() });
+                    }
+                    if ui.selectable_label(selection.selected == Some(pass.index), text).clicked() {
+                        picked = Some(pass.index);
+                    }
+                }
+            }
+
             if let Some(i) = picked {
                 // Make sure the result is visible, then select it and face it.
-                filter.show_satellites = true;
-                match catalogue.0[i].category {
-                    Category::Station => filter.show_stations = true,
-                    Category::Starlink => filter.show_starlink = true,
-                    Category::MegaConstellation => filter.show_mega_constellations = true,
-                    Category::Other => filter.show_other = true,
-                }
+                show_layer_of(&mut filter, catalogue.0[i].category);
                 selection.selected = Some(i);
                 fly_to.0 = Some(i);
             }

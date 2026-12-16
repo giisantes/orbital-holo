@@ -4,6 +4,7 @@
 //!
 //! Usage: `cargo run --release [-- <backend URL | path/to/gp.json>]`
 
+mod above_me;
 mod camera;
 mod catalog;
 mod earth;
@@ -11,6 +12,7 @@ mod info_panel;
 mod layout;
 mod links;
 mod orbit;
+mod passes;
 mod picking;
 mod satellites;
 mod search;
@@ -53,6 +55,7 @@ fn main() {
             sidebar::SidebarPlugin,
             selection::SelectionPlugin,
             info_panel::InfoPanelPlugin,
+            above_me::AboveMePlugin,
         ))
         .add_systems(Startup, setup_camera)
         .run();

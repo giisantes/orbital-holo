@@ -35,6 +35,10 @@ rayon = "1.12.0"
 # Web: chrono needs wasmbind to read the browser's clock.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 chrono = { version = "0.4.46", default-features = false, features = ["std", "clock", "wasmbind"] }
+# Browser geolocation for "What's above me?" (versions already used by Bevy).
+wasm-bindgen = "0.2.130"
+js-sys = "0.3.107"
+web-sys = { version = "0.3.107", features = ["Window", "Navigator", "Geolocation"] }
 
 # Bevy is slow to compile in debug; optimise dependencies but keep our code fast to rebuild.
 [profile.dev]

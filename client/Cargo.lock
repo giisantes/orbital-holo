@@ -3893,10 +3893,13 @@ dependencies = [
  "bevy_egui",
  "chrono",
  "ehttp",
+ "js-sys",
  "rayon",
  "serde",
  "serde_json",
  "sgp4",
+ "wasm-bindgen",
+ "web-sys",
 ]
 
 [[package]]
