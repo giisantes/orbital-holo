@@ -62,6 +62,15 @@ The backend means visitors never hit CelesTrak directly; it refreshes at most ev
   - [ ] info panel (speed, altitude, position, launch date, owner from SATCAT) and search by name / NORAD ID
 - [ ] **M3**: zoom animation, hologram shader, 3D models (NASA models + generic ones by type)
 - [ ] **M4**: mass/size from GCAT, crew info, debris toggle, upcoming launches, WebAssembly build
+- [ ] **M5**: analysis mode (off by default, enabled in settings) for hobbyist astronomers and students
+  - pass predictions for your location (rise/peak/set, direction, visible or not), az/el sky view
+  - orbital elements and derived values, data age, ground tracks, day/night terminator and Earth's shadow, coverage footprint
+  - close approaches between objects, CSV/OMM export
+  - **uncertainty on every number**: the backend keeps orbital-data history and measures prediction
+    error (old data predicted forward vs. newer data) per orbit regime and data age; errors are shown as
+    along-track-stretched ellipsoids and carried into derived values by sampling (e.g. "rises 21:14:32 ± 8 s");
+    stale data and manoeuvring satellites are flagged instead of given a false ±; operator ephemerides
+    (CelesTrak SupGP) used where available
 
 Satellite positions are in the TEME inertial frame. Rather than converting
 every satellite to Earth-fixed coordinates, the globe itself is rotated by
