@@ -8,6 +8,7 @@ use bevy::prelude::*;
 use bevy_egui::{EguiContexts, EguiPlugin, EguiPrimaryContextPass, egui};
 
 use crate::camera::{AutoRotate, FlyTo};
+use crate::layout;
 use crate::search;
 use crate::selection::Selection;
 use crate::orbit::Category;
@@ -72,6 +73,7 @@ impl Plugin for SidebarPlugin {
                 query: String::new(),
                 results: Vec::new(),
                 results_for: String::new(),
+                last_selected: None,
             })
             .add_systems(Startup, count_categories)
             .add_systems(Update, toggle_sidebar_key)
@@ -88,6 +90,8 @@ struct SidebarState {
     /// Results for `results_for`, recomputed only when the query changes.
     results: Vec<usize>,
     results_for: String,
+    /// Selection seen last frame, to notice when a new satellite is picked.
+    last_selected: Option<usize>,
 }
 
 const MAX_RESULTS: usize = 8;
@@ -186,6 +190,16 @@ fn draw_sidebar(
     }
     let ctx = contexts.ctx_mut()?;
     let Some(counts) = counts else { return Ok(()) };
+    let window_width = ctx.viewport_rect().width();
+
+    // On narrow windows there isn't room for both panels: picking a satellite
+    // tucks the sidebar away so its details are visible. Tab or ☰ reopens it.
+    if selection.selected != state.last_selected {
+        if selection.selected.is_some() && layout::is_narrow(window_width) {
+            state.open = false;
+        }
+        state.last_selected = selection.selected;
+    }
     // Panels attach to a Ui covering the window (egui 0.36 API).
     let mut root = egui::Ui::new(
         ctx.clone(),
@@ -204,7 +218,7 @@ fn draw_sidebar(
     let mut close_clicked = false;
     let shown = egui::Panel::left("sidebar")
         .resizable(false)
-        .exact_size(240.0)
+        .exact_size(layout::sidebar_width(window_width))
         .frame(frame)
         .show_collapsible(&mut root, &mut open, |ui| {
             ui.horizontal(|ui| {
@@ -217,6 +231,8 @@ fn draw_sidebar(
             });
             ui.separator();
 
+            // Scrolls when the window is too short for everything.
+            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             ui.label(display("SEARCH", 11.0));
             ui.add(
                 egui::TextEdit::singleline(&mut state.query)
@@ -307,6 +323,7 @@ fn draw_sidebar(
                     ui.label(action);
                 });
             }
+            });
         });
 
     rects.sidebar = shown.map(|r| r.response.rect);

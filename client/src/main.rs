@@ -8,6 +8,7 @@ mod camera;
 mod catalog;
 mod earth;
 mod info_panel;
+mod layout;
 mod links;
 mod orbit;
 mod picking;

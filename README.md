@@ -54,6 +54,7 @@ The backend means visitors never hit CelesTrak directly; it refreshes at most ev
 - `picking.rs`: pure screen-space picking maths (nearest dot, Earth occlusion, click vs drag)
 - `selection.rs`: hover and click selection, rings, labels, selected orbit
 - `info_panel.rs`: details panel for the selected satellite
+- `layout.rs`: responsive panel sizing (side panels on wide windows, bottom sheet on narrow ones)
 - `catalog.rs`: SATCAT records (launch date, owner, type, size) joined by NORAD ID
 - `search.rs`: ranked search by name, NORAD ID or designator
 - `links.rs`: "find out more" links (Heavens-Above, N2YO, In-The-Sky.org) built only from the NORAD ID

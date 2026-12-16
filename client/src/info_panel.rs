@@ -6,6 +6,7 @@ use bevy_egui::{EguiContexts, EguiPrimaryContextPass, egui};
 use chrono::Utc;
 
 use crate::catalog::{object_type_name, owner_name, size_class};
+use crate::layout::{self, InfoPlacement};
 use crate::links;
 use crate::orbit;
 use crate::satellites::{Catalogue, SatcatIndex, Snapshot};
@@ -46,12 +47,15 @@ fn draw_info_panel(
         (orbit::subpoint(position, &now), state.speed_kms())
     });
 
+    // Lay out only in the space the sidebar leaves, so the panels never overlap.
+    let mut space = ctx.viewport_rect();
+    if let Some(sidebar) = rects.sidebar {
+        space.min.x = sidebar.right().min(space.max.x);
+    }
     let mut root = egui::Ui::new(
         ctx.clone(),
         "info_viewport".into(),
-        egui::UiBuilder::new()
-            .layer_id(egui::LayerId::background())
-            .max_rect(ctx.viewport_rect()),
+        egui::UiBuilder::new().layer_id(egui::LayerId::background()).max_rect(space),
     );
     let frame = egui::Frame::new()
         .fill(PANEL_BG)
@@ -59,7 +63,11 @@ fn draw_info_panel(
         .inner_margin(egui::Margin::same(14));
 
     let mut close = false;
-    let shown = egui::Panel::right("info_panel").resizable(false).exact_size(280.0).frame(frame).show(&mut root, |ui| {
+    let panel = match layout::info_placement(space.width(), space.height()) {
+        InfoPlacement::Right { width } => egui::Panel::right("info_panel").exact_size(width),
+        InfoPlacement::Bottom { height } => egui::Panel::bottom("info_panel_bottom").exact_size(height),
+    };
+    let shown = panel.resizable(false).frame(frame).show(&mut root, |ui| {
         ui.horizontal(|ui| {
             ui.add(egui::Label::new(display(&sat.name, 15.0)).wrap());
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -68,6 +76,7 @@ fn draw_info_panel(
         });
         ui.separator();
 
+        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         let unknown = || "Unknown".to_owned();
         section(ui, "IDENTITY", &[
             ("NORAD ID", sat.norad_id.to_string()),
@@ -105,6 +114,7 @@ fn draw_info_panel(
             // Opens in the default browser (new tab on the web build).
             ui.hyperlink_to(link.text, &link.url).on_hover_text(link.hint);
         }
+        });
     });
     rects.info = Some(shown.response.rect);
     if close {
@@ -158,5 +168,73 @@ mod tests {
         assert_eq!(format_age_hours(0.25), "15 min");
         assert_eq!(format_age_hours(6.2), "6 h");
         assert_eq!(format_age_hours(72.0), "3 days");
+    }
+}
+
+#[cfg(test)]
+mod layout_tests {
+    use super::*;
+
+    /// Draws both panels the way the app does, in a window of the given size,
+    /// and returns (sidebar rect, info panel rect). The two are separate Bevy
+    /// systems with no fixed order, so `info_first` draws the info panel
+    /// before the sidebar, using the sidebar's rect from the previous frame,
+    /// exactly as `PanelRects` provides it.
+    fn panels(w: f32, h: f32, info_first: bool) -> (egui::Rect, egui::Rect) {
+        let ctx = egui::Context::default();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(w, h));
+        let (mut side, mut info) = (None::<egui::Rect>, egui::Rect::NOTHING);
+        let draw_side = |ctx: &egui::Context| {
+            let mut a = egui::Ui::new(ctx.clone(), "a".into(),
+                egui::UiBuilder::new().layer_id(egui::LayerId::background()).max_rect(ctx.viewport_rect()));
+            egui::Panel::left("s").exact_size(layout::sidebar_width(w)).show(&mut a, |ui| { ui.label("x"); }).response.rect
+        };
+        let draw_info = |ctx: &egui::Context, side: Option<egui::Rect>| {
+            let mut space = ctx.viewport_rect();
+            if let Some(s) = side {
+                space.min.x = s.right().min(space.max.x);
+            }
+            let mut b = egui::Ui::new(ctx.clone(), "b".into(),
+                egui::UiBuilder::new().layer_id(egui::LayerId::background()).max_rect(space));
+            let panel = match layout::info_placement(space.width(), space.height()) {
+                InfoPlacement::Right { width } => egui::Panel::right("i").exact_size(width),
+                InfoPlacement::Bottom { height } => egui::Panel::bottom("ib").exact_size(height),
+            };
+            panel.show(&mut b, |ui| { ui.label("y"); }).response.rect
+        };
+        for _ in 0..3 {
+            ctx.begin_pass(egui::RawInput { screen_rect: Some(screen), ..Default::default() });
+            if info_first {
+                info = draw_info(&ctx, side);
+                side = Some(draw_side(&ctx));
+            } else {
+                side = Some(draw_side(&ctx));
+                info = draw_info(&ctx, side);
+            }
+            ctx.end_pass().textures_delta.clear();
+        }
+        (side.unwrap(), info)
+    }
+
+    #[test]
+    fn panels_never_overlap_at_any_window_size_or_draw_order() {
+        for info_first in [false, true] {
+            for (w, h) in [(480.0, 1000.0), (700.0, 500.0), (1000.0, 700.0), (1920.0, 1080.0)] {
+                let (side, info) = panels(w, h, info_first);
+                let overlap = side.intersect(info);
+                assert!(
+                    overlap.width() <= 0.5 || overlap.height() <= 0.5,
+                    "{w}x{h} info_first={info_first}: {side:?} vs {info:?}"
+                );
+                assert!(info.right() <= w + 0.5 && info.bottom() <= h + 0.5, "{w}x{h}: off screen {info:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn narrow_window_puts_info_along_the_bottom() {
+        let (side, info) = panels(480.0, 1000.0, true);
+        assert!(info.top() > 500.0, "should be a bottom sheet: {info:?}");
+        assert!((info.left() - side.right()).abs() < 1.0, "starts where the sidebar ends: {info:?}");
     }
 }
