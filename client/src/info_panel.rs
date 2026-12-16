@@ -6,6 +6,7 @@ use bevy_egui::{EguiContexts, EguiPrimaryContextPass, egui};
 use chrono::Utc;
 
 use crate::catalog::{object_type_name, owner_name, size_class};
+use crate::links;
 use crate::orbit;
 use crate::satellites::{Catalogue, SatcatIndex, Snapshot};
 use crate::selection::Selection;
@@ -95,6 +96,13 @@ fn draw_info_panel(
             ("Lowest", format!("{perigee:.0} km")),
             ("Data age", format_age_hours((now - sat.epoch()).num_minutes() as f64 / 60.0)),
         ]);
+
+        ui.add_space(8.0);
+        ui.label(display("FIND OUT MORE", 11.0));
+        for link in links::links_for(sat.norad_id) {
+            // Opens in the default browser (new tab on the web build).
+            ui.hyperlink_to(link.text, &link.url).on_hover_text(link.hint);
+        }
     });
     if close {
         selection.selected = None;
