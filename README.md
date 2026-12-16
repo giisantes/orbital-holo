@@ -44,21 +44,27 @@ The backend means visitors never hit CelesTrak directly; it refreshes at most ev
 - `orbit.rs`: pure orbit maths, no Bevy, unit-tested
 - `source.rs`: where data comes from (`SatelliteSource` trait: backend, file, or test fixture)
 - `satellites.rs`: Bevy plugin for snapshots and moving the dots
+- `earth.rs`: hologram Earth (coastlines, grid, sidereal rotation)
 - `camera.rs`: orbit camera controls
 
 ## Roadmap
 
 - [x] **M1**: globe + all active satellites moving live
-- [ ] **M2**: click to select, info panel (name, speed, altitude, launch date from SATCAT)
+- [ ] **M2**: real Earth and interaction
+  - [x] glowing coastlines + lat/long grid, globe rotates with real sidereal time
+  - [ ] click to select, hover names
+  - [ ] info panel (speed, altitude, position, launch date, owner from SATCAT) and search by name / NORAD ID
 - [ ] **M3**: zoom animation, hologram shader, 3D models (NASA models + generic ones by type)
 - [ ] **M4**: mass/size from GCAT, crew info, debris toggle, upcoming launches, WebAssembly build
 
-Known simplification in M1: the globe has no texture and doesn't rotate with the Earth
-yet (positions are in an inertial frame). M2 adds Earth rotation (GMST) with the texture.
+Satellite positions are in the TEME inertial frame. Rather than converting
+every satellite to Earth-fixed coordinates, the globe itself is rotated by
+Greenwich Mean Sidereal Time each frame: one transform instead of thousands.
 
 ## Data sources
 
 - Orbital elements: [CelesTrak](https://celestrak.org)
+- Coastlines: [Natural Earth](https://www.naturalearthdata.com) 1:50m (public domain)
 
 ## Licence
 

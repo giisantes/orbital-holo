@@ -74,6 +74,30 @@ pub fn teme_to_render(km: [f64; 3]) -> [f32; 3] {
     ]
 }
 
+/// Greenwich Mean Sidereal Time in radians: how far the Earth has turned
+/// relative to the stars. Rotating the globe by this angle about the render
+/// y-axis lines Earth-fixed features (coastlines) up with TEME positions.
+/// IAU-82 formula; UTC is used for UT1 (they differ by < 1 s, ~0.5 km at the equator).
+pub fn gmst_radians(t: &NaiveDateTime) -> f64 {
+    let j2000 = NaiveDateTime::parse_from_str("2000-01-01 12:00:00", "%Y-%m-%d %H:%M:%S")
+        .expect("valid constant");
+    let jd_since_j2000 = (*t - j2000).num_milliseconds() as f64 / 86_400_000.0;
+    let centuries = jd_since_j2000 / 36_525.0;
+    let seconds = 67_310.548_41
+        + (876_600.0 * 3600.0 + 8_640_184.812_866) * centuries
+        + 0.093_104 * centuries.powi(2)
+        - 6.2e-6 * centuries.powi(3);
+    (seconds.rem_euclid(86_400.0) / 240.0).to_radians()
+}
+
+/// Latitude/longitude (degrees) on a sphere of `radius` render units, in the
+/// Earth-fixed frame using the same axis mapping as [`teme_to_render`].
+pub fn lat_lon_to_render(lat_deg: f64, lon_deg: f64, radius: f32) -> [f32; 3] {
+    let (lat, lon) = (lat_deg.to_radians(), lon_deg.to_radians());
+    let (x, y, z) = (lat.cos() * lon.cos(), lat.cos() * lon.sin(), lat.sin());
+    [x as f32 * radius, z as f32 * radius, -y as f32 * radius]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -83,6 +107,30 @@ mod tests {
 
     fn iss() -> Satellite {
         Satellite::new(serde_json::from_str(ISS).unwrap()).unwrap()
+    }
+
+    fn dt(s: &str) -> NaiveDateTime {
+        NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M:%S").unwrap()
+    }
+
+    #[test]
+    fn gmst_matches_reference_values() {
+        // At J2000.0 GMST is 280.46061837 degrees (by definition of the formula).
+        let a = gmst_radians(&dt("2000-01-01 12:00:00")).to_degrees();
+        assert!((a - 280.460_618).abs() < 1e-4, "{a}");
+        // Vallado, Fundamentals of Astrodynamics, Example 3-5: 1992-08-20 12:14 UT1.
+        let b = gmst_radians(&dt("1992-08-20 12:14:00")).to_degrees();
+        assert!((b - 152.578_788).abs() < 1e-3, "{b}");
+    }
+
+    #[test]
+    fn lat_lon_axes_match_teme_mapping() {
+        // Lon 0 lies on +x, the north pole on +y (up), lon 90E on -z.
+        assert_eq!(lat_lon_to_render(0.0, 0.0, 1.0), [1.0, 0.0, 0.0]);
+        let n = lat_lon_to_render(90.0, 0.0, 1.0);
+        assert!((n[1] - 1.0).abs() < 1e-6);
+        let e = lat_lon_to_render(0.0, 90.0, 1.0);
+        assert!((e[2] + 1.0).abs() < 1e-6);
     }
 
     #[test]
