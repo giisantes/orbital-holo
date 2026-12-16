@@ -94,6 +94,19 @@ impl State {
     }
 }
 
+/// One full orbit ahead of `now`, as `samples + 1` render-space points.
+/// The path is in the inertial frame, so it's a fixed loop the satellite travels along.
+pub fn orbit_path(sat: &Satellite, now: &NaiveDateTime, samples: usize) -> Vec<[f32; 3]> {
+    let step_ms = sat.period_minutes() * 60_000.0 / samples as f64;
+    (0..=samples)
+        .filter_map(|i| {
+            let t = *now + sgp4::chrono::Duration::milliseconds((i as f64 * step_ms) as i64);
+            sat.state_at(&t)
+        })
+        .map(|s| teme_to_render(s.position_km))
+        .collect()
+}
+
 /// Propagates every satellite in parallel across CPU cores.
 /// Index `i` of the result belongs to `sats[i]`; `None` means propagation failed.
 pub fn propagate_all(sats: &[Satellite], t: &NaiveDateTime) -> Vec<Option<State>> {
@@ -177,6 +190,17 @@ mod tests {
         assert_eq!(categorise("NOAA 19", 33591), Category::Other);
         assert_eq!(iss().category, Category::Station);
         assert!((iss().period_minutes() - 92.9).abs() < 0.5);
+    }
+
+    #[test]
+    fn orbit_path_closes_after_one_period() {
+        let sat = iss();
+        let path = orbit_path(&sat, &sat.elements.datetime, 90);
+        assert_eq!(path.len(), 91);
+        let (a, b) = (path[0], path[90]);
+        let gap = ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt();
+        // Within ~50 km after a full lap (drag and Earth's oblateness shift it a little).
+        assert!(gap < 0.05, "gap {gap} units");
     }
 
     #[test]

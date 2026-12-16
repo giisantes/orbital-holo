@@ -15,8 +15,8 @@ use chrono::Utc;
 use crate::orbit::{self, Category, Satellite, State};
 
 const SNAPSHOT_INTERVAL_SECS: f32 = 1.0;
-const ORBIT_PATH_SAMPLES: usize = 180;
-const ORBIT_PATH_REFRESH_SECS: f32 = 10.0;
+pub const ORBIT_PATH_SAMPLES: usize = 180;
+pub const ORBIT_PATH_REFRESH_SECS: f32 = 10.0;
 
 // Moderate emissive values keep their colour under bloom; very bright
 // values get tone-mapped towards white (the grey look in the first build).
@@ -209,7 +209,7 @@ fn spawn_dots(
     commands.spawn_batch(dots);
 }
 
-fn move_dots(
+pub fn move_dots(
     time: Res<Time>,
     snap: Res<Snapshot>,
     catalogue: Res<Catalogue>,
@@ -233,8 +233,7 @@ fn move_dots(
     });
 }
 
-/// Samples one full period ahead for each station. The path is in the inertial
-/// frame, so it's a fixed ellipse the station travels along.
+/// Recomputes each station's orbit loop every few seconds.
 fn refresh_orbit_paths(time: Res<Time>, catalogue: Res<Catalogue>, mut paths: ResMut<OrbitPaths>) {
     paths.since_refresh += time.delta_secs();
     if !paths.paths.is_empty() && paths.since_refresh < ORBIT_PATH_REFRESH_SECS {
@@ -246,16 +245,7 @@ fn refresh_orbit_paths(time: Res<Time>, catalogue: Res<Catalogue>, mut paths: Re
         .0
         .iter()
         .filter(|s| s.category == Category::Station)
-        .map(|sat| {
-            let step = sat.period_minutes() / ORBIT_PATH_SAMPLES as f64;
-            (0..=ORBIT_PATH_SAMPLES)
-                .filter_map(|i| {
-                    let t = now + chrono::Duration::milliseconds((i as f64 * step * 60_000.0) as i64);
-                    sat.state_at(&t)
-                })
-                .map(|s| Vec3::from(orbit::teme_to_render(s.position_km)))
-                .collect()
-        })
+        .map(|sat| orbit::orbit_path(sat, &now, ORBIT_PATH_SAMPLES).into_iter().map(Vec3::from).collect())
         .collect();
 }
 

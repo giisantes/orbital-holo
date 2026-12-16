@@ -7,7 +7,9 @@
 mod camera;
 mod earth;
 mod orbit;
+mod picking;
 mod satellites;
+mod selection;
 mod sidebar;
 mod source;
 
@@ -38,6 +40,7 @@ fn main() {
             earth::EarthPlugin,
             satellites::SatellitesPlugin::new(sats),
             sidebar::SidebarPlugin,
+            selection::SelectionPlugin,
         ))
         .add_systems(Startup, setup_camera)
         .run();

@@ -28,7 +28,7 @@ then `cd client && cargo run --release` in a second terminal.
 Offline: save `https://celestrak.org/NORAD/elements/gp.php?GROUP=active&FORMAT=json`
 once and run `cargo run --release -- path/to/active.json`.
 
-Controls: left-drag to rotate (let go mid-drag to throw it), scroll to zoom, `Space` to pause/resume rotation, `S` to show/hide Starlink, `C` to show/hide other mega-constellations (OneWeb, Kuiper, Qianfan), `H` to hide/show every satellite (leaving just the globe), `Tab` to show/hide the sidebar. The sidebar has checkboxes for every layer (stations, station orbits, Starlink, other constellations, other satellites) and for auto-rotate. The globe drifts slowly on its own (pausing while you hold the left button); turn this off with the Auto-rotate checkbox.
+Controls: hover a dot to see its name, click it to select it (ring, label and orbit), `Esc` to clear; left-drag to rotate (let go mid-drag to throw it), scroll to zoom, `Space` to pause/resume rotation, `S` to show/hide Starlink, `C` to show/hide other mega-constellations (OneWeb, Kuiper, Qianfan), `H` to hide/show every satellite (leaving just the globe), `Tab` to show/hide the sidebar. The sidebar has checkboxes for every layer (stations, station orbits, Starlink, other constellations, other satellites) and for auto-rotate. The globe drifts slowly on its own (pausing while you hold the left button); turn this off with the Auto-rotate checkbox.
 
 Colours: cyan (#00FFFF) = crewed stations (ISS, Tiangong) with their orbit drawn, amber = other satellites, dim blue = mega-constellations.
 
@@ -50,7 +50,9 @@ The backend means visitors never hit CelesTrak directly; it refreshes at most ev
 - `source.rs`: where data comes from (`SatelliteSource` trait: backend, file, or test fixture)
 - `satellites.rs`: Bevy plugin for snapshots and moving the dots
 - `earth.rs`: hologram Earth (coastlines, grid, sidereal rotation)
-- `camera.rs`: orbit camera controls
+- `camera.rs`: orbit camera controls (drag, throw momentum, auto-rotate)
+- `picking.rs`: pure screen-space picking maths (nearest dot, Earth occlusion, click vs drag)
+- `selection.rs`: hover and click selection, rings, labels, selected orbit
 - `sidebar.rs`: collapsible sidebar (egui) with layer toggles
 
 ## Roadmap
@@ -58,7 +60,8 @@ The backend means visitors never hit CelesTrak directly; it refreshes at most ev
 - [x] **M1**: globe + all active satellites moving live
 - [ ] **M2**: real Earth and interaction
   - [x] glowing coastlines + lat/long grid, globe rotates with real sidereal time
-  - [ ] click to select, hover names
+  - [x] collapsible sidebar with layer toggles, hide-all, auto-rotate with momentum
+  - [x] click to select, hover names
   - [ ] info panel (speed, altitude, position, launch date, owner from SATCAT) and search by name / NORAD ID
 - [ ] **M3**: zoom animation, hologram shader, 3D models (NASA models + generic ones by type)
 - [ ] **M4**: mass/size from GCAT, crew info, debris toggle, upcoming launches, WebAssembly build

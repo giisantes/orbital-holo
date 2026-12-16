@@ -201,6 +201,8 @@ fn draw_sidebar(
             ui.add_space(12.0);
             ui.label(display("CONTROLS", 11.0));
             for (key, action) in [
+                ("Click", "Select a satellite"),
+                ("Esc", "Clear selection"),
                 ("Drag", "Rotate"),
                 ("Scroll", "Zoom"),
                 ("Space", "Pause / resume rotation"),
