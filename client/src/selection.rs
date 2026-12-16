@@ -13,6 +13,7 @@ use crate::camera::OrbitCamera;
 use crate::orbit::{self, Category, EARTH_RADIUS_KM, KM_PER_UNIT};
 use crate::picking;
 use crate::satellites::{self, Catalogue, SatelliteDot, ViewFilter};
+use crate::sidebar::{PanelRects, pointer_over_ui};
 
 const SELECT_RING_COLOUR: Color = Color::srgb(1.0, 1.0, 1.0);
 const HOVER_RING_COLOUR: Color = Color::srgba(1.0, 1.0, 1.0, 0.5);
@@ -72,12 +73,13 @@ fn update_hover(
     window: Single<&Window, With<PrimaryWindow>>,
     camera: Single<(&Camera, &GlobalTransform), With<OrbitCamera>>,
     dots: Query<(&SatelliteDot, &Transform, &Visibility)>,
-    over_ui: Res<bevy_egui::input::EguiWantsInput>,
+    egui_wants: Res<bevy_egui::input::EguiWantsInput>,
+    rects: Res<PanelRects>,
     mut selection: ResMut<Selection>,
 ) {
     let (camera, cam_tf) = *camera;
     selection.hovered = match window.cursor_position() {
-        Some(cursor) if !over_ui.wants_any_pointer_input() => {
+        Some(cursor) if !pointer_over_ui(&window, &rects, &egui_wants) => {
             let eye = cam_tf.translation();
             let r = earth_radius();
             let candidates = dots.iter().filter_map(|(dot, tf, vis)| {
@@ -95,17 +97,20 @@ fn update_hover(
 fn handle_click(
     window: Single<&Window, With<PrimaryWindow>>,
     buttons: Res<ButtonInput<MouseButton>>,
-    over_ui: Res<bevy_egui::input::EguiWantsInput>,
+    egui_wants: Res<bevy_egui::input::EguiWantsInput>,
+    rects: Res<PanelRects>,
     mut press: ResMut<PressStart>,
     mut selection: ResMut<Selection>,
 ) {
     let cursor = window.cursor_position();
+    let over_ui = pointer_over_ui(&window, &rects, &egui_wants);
     if buttons.just_pressed(MouseButton::Left) {
-        // Presses that start on the sidebar are the sidebar's business.
-        press.0 = if over_ui.wants_any_pointer_input() { None } else { cursor };
+        // Presses that start on a panel are the panel's business.
+        press.0 = if over_ui { None } else { cursor };
     }
     if buttons.just_released(MouseButton::Left) {
-        if let (Some(start), Some(end)) = (press.0.take(), cursor) {
+        // Releasing over a panel doesn't count as a click on the globe either.
+        if let (Some(start), Some(end), false) = (press.0.take(), cursor, over_ui) {
             if picking::is_click(start, end) {
                 selection.selected = selection.hovered;
             }

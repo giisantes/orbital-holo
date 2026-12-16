@@ -10,7 +10,7 @@ use crate::links;
 use crate::orbit;
 use crate::satellites::{Catalogue, SatcatIndex, Snapshot};
 use crate::selection::Selection;
-use crate::sidebar::{self, ACCENT, FontsReady, PANEL_BG, display};
+use crate::sidebar::{self, ACCENT, FontsReady, PANEL_BG, PanelRects, display};
 
 pub struct InfoPanelPlugin;
 
@@ -29,7 +29,9 @@ fn draw_info_panel(
     satcat: Res<SatcatIndex>,
     snapshot: Res<Snapshot>,
     mut selection: ResMut<Selection>,
+    mut rects: ResMut<PanelRects>,
 ) -> Result {
+    rects.info = None;
     let Some(index) = selection.selected else { return Ok(()) };
     if !fonts.0 {
         return Ok(());
@@ -57,7 +59,7 @@ fn draw_info_panel(
         .inner_margin(egui::Margin::same(14));
 
     let mut close = false;
-    egui::Panel::right("info_panel").resizable(false).exact_size(280.0).frame(frame).show(&mut root, |ui| {
+    let shown = egui::Panel::right("info_panel").resizable(false).exact_size(280.0).frame(frame).show(&mut root, |ui| {
         ui.horizontal(|ui| {
             ui.add(egui::Label::new(display(&sat.name, 15.0)).wrap());
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -104,6 +106,7 @@ fn draw_info_panel(
             ui.hyperlink_to(link.text, &link.url).on_hover_text(link.hint);
         }
     });
+    rects.info = Some(shown.response.rect);
     if close {
         selection.selected = None;
     }

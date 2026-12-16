@@ -24,6 +24,44 @@ const BODY_FONT: &str = "exo2";
 pub const ACCENT: egui::Color32 = egui::Color32::from_rgb(0x00, 0xFF, 0xFF);
 pub const PANEL_BG: egui::Color32 = egui::Color32::from_rgba_premultiplied(0, 12, 18, 225);
 
+/// Screen rectangles (logical pixels) of the egui panels this frame. The
+/// globe ignores presses and releases inside them, so clicking a link or
+/// button in a panel never also counts as a click on the globe behind it.
+/// Tracked here rather than relying only on egui's "wants pointer" flags.
+#[derive(Resource, Default)]
+pub struct PanelRects {
+    pub sidebar: Option<egui::Rect>,
+    pub open_button: Option<egui::Rect>,
+    pub info: Option<egui::Rect>,
+}
+
+impl PanelRects {
+    pub fn contains(&self, point: Vec2) -> bool {
+        let p = egui::pos2(point.x, point.y);
+        [self.sidebar, self.open_button, self.info].into_iter().flatten().any(|r| r.contains(p))
+    }
+}
+
+/// True when the pointer is over any UI: a tracked panel, or anything egui
+/// says it is using. Systems that react to clicks on the globe check this.
+pub fn pointer_over_ui(
+    window: &Window,
+    rects: &PanelRects,
+    egui_wants: &bevy_egui::input::EguiWantsInput,
+) -> bool {
+    egui_wants.wants_any_pointer_input()
+        || window.cursor_position().is_some_and(|c| rects.contains(c))
+}
+
+/// Run condition form of [`pointer_over_ui`] negated: the pointer is free for the globe.
+pub fn pointer_free(
+    window: Single<&Window, With<bevy::window::PrimaryWindow>>,
+    rects: Res<PanelRects>,
+    egui_wants: Res<bevy_egui::input::EguiWantsInput>,
+) -> bool {
+    !pointer_over_ui(&window, &rects, &egui_wants)
+}
+
 pub struct SidebarPlugin;
 
 impl Plugin for SidebarPlugin {
@@ -38,6 +76,7 @@ impl Plugin for SidebarPlugin {
             .add_systems(Startup, count_categories)
             .add_systems(Update, toggle_sidebar_key)
             .init_resource::<FontsReady>()
+            .init_resource::<PanelRects>()
             .add_systems(EguiPrimaryContextPass, (draw_sidebar, install_fonts).chain());
     }
 }
@@ -134,6 +173,7 @@ fn draw_sidebar(
     mut contexts: EguiContexts,
     mut state: ResMut<SidebarState>,
     mut filter: ResMut<ViewFilter>,
+    mut rects: ResMut<PanelRects>,
     mut auto_rotate: ResMut<AutoRotate>,
     mut selection: ResMut<Selection>,
     mut fly_to: ResMut<FlyTo>,
@@ -162,7 +202,7 @@ fn draw_sidebar(
 
     let mut open = state.open;
     let mut close_clicked = false;
-    egui::Panel::left("sidebar")
+    let shown = egui::Panel::left("sidebar")
         .resizable(false)
         .exact_size(240.0)
         .frame(frame)
@@ -269,23 +309,39 @@ fn draw_sidebar(
             }
         });
 
+    rects.sidebar = shown.map(|r| r.response.rect);
     state.open = open && !close_clicked;
 
     // When collapsed, leave a small button to bring the sidebar back.
+    rects.open_button = None;
     if !state.open {
-        egui::Area::new(egui::Id::new("sidebar_open"))
+        let area = egui::Area::new(egui::Id::new("sidebar_open"))
             .fixed_pos(egui::pos2(10.0, 10.0))
             .show(ctx, |ui| {
                 if ui.button("☰").on_hover_text("Show sidebar (Tab)").clicked() {
                     state.open = true;
                 }
             });
+        rects.open_button = Some(area.response.rect);
     }
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn panel_rects_cover_their_area_only() {
+        let rects = PanelRects {
+            sidebar: Some(egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(240.0, 600.0))),
+            open_button: None,
+            info: Some(egui::Rect::from_min_max(egui::pos2(720.0, 0.0), egui::pos2(1000.0, 600.0))),
+        };
+        assert!(rects.contains(Vec2::new(100.0, 300.0)), "sidebar");
+        assert!(rects.contains(Vec2::new(800.0, 20.0)), "a link in the info panel");
+        assert!(!rects.contains(Vec2::new(500.0, 300.0)), "the globe between them");
+        assert!(!PanelRects::default().contains(Vec2::new(100.0, 300.0)), "no panels shown");
+    }
+
     use super::*;
 
     fn register(ctx: &egui::Context) {

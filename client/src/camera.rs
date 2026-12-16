@@ -9,7 +9,7 @@ use bevy::{
     input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll},
     prelude::*,
 };
-use bevy_egui::input::{egui_wants_any_keyboard_input, egui_wants_any_pointer_input};
+use bevy_egui::input::egui_wants_any_keyboard_input;
 
 pub struct OrbitCameraPlugin;
 
@@ -22,7 +22,7 @@ impl Plugin for OrbitCameraPlugin {
             (
                 // Not while typing in the sidebar (e.g. a space in search).
                 toggle_pause.run_if(not(egui_wants_any_keyboard_input)),
-                orbit_input.run_if(not(egui_wants_any_pointer_input)),
+                orbit_input.run_if(crate::sidebar::pointer_free),
                 coast,
                 fly_to,
                 apply_camera_transform,
