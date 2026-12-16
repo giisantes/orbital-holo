@@ -3,7 +3,7 @@
 //! just nudges each dot along its velocity. That keeps per-frame cost tiny.
 //!
 //! Each satellite's look comes from its `Category`: stations are large, cyan (#00FFFF) and
-//! have their orbit drawn; mega-constellations are hidden until toggled with `C`.
+//! have their orbit drawn; Starlink (`S`) and other mega-constellations (`C`) are hidden until toggled.
 
 use std::sync::Arc;
 
@@ -74,21 +74,20 @@ pub struct Snapshot {
 #[derive(Resource)]
 struct SnapshotTimer(Timer);
 
-/// What the user has chosen to see. Starts uncluttered.
-#[derive(Resource)]
+/// What the user has chosen to see. Starts uncluttered (both flags false).
+#[derive(Resource, Default)]
 pub struct ViewFilter {
+    pub show_starlink: bool,
     pub show_mega_constellations: bool,
-}
-
-impl Default for ViewFilter {
-    fn default() -> Self {
-        Self { show_mega_constellations: false }
-    }
 }
 
 impl ViewFilter {
     fn shows(&self, category: Category) -> bool {
-        category != Category::MegaConstellation || self.show_mega_constellations
+        match category {
+            Category::Starlink => self.show_starlink,
+            Category::MegaConstellation => self.show_mega_constellations,
+            Category::Station | Category::Other => true,
+        }
     }
 }
 
@@ -121,6 +120,9 @@ fn refresh_snapshot(
 }
 
 fn toggle_filter(keys: Res<ButtonInput<KeyCode>>, mut filter: ResMut<ViewFilter>) {
+    if keys.just_pressed(KeyCode::KeyS) {
+        filter.show_starlink = !filter.show_starlink;
+    }
     if keys.just_pressed(KeyCode::KeyC) {
         filter.show_mega_constellations = !filter.show_mega_constellations;
     }
@@ -161,7 +163,7 @@ fn spawn_dots(
         .map(|(i, sat)| {
             let s = match sat.category {
                 Category::Station => &station,
-                Category::MegaConstellation => &mega,
+                Category::Starlink | Category::MegaConstellation => &mega,
                 Category::Other => &other,
             };
             (
@@ -229,5 +231,20 @@ fn refresh_orbit_paths(time: Res<Time>, catalogue: Res<Catalogue>, mut paths: Re
 fn draw_orbit_paths(paths: Res<OrbitPaths>, mut gizmos: Gizmos) {
     for path in &paths.paths {
         gizmos.linestrip(path.iter().copied(), STATION_PATH_COLOUR);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn filter_toggles_starlink_independently() {
+        let mut f = ViewFilter::default();
+        assert!(f.shows(Category::Station) && f.shows(Category::Other));
+        assert!(!f.shows(Category::Starlink) && !f.shows(Category::MegaConstellation));
+        f.show_starlink = true;
+        assert!(f.shows(Category::Starlink));
+        assert!(!f.shows(Category::MegaConstellation));
     }
 }

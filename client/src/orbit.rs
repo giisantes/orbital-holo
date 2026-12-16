@@ -14,18 +14,22 @@ pub const EARTH_RADIUS_KM: f64 = 6371.0;
 pub enum Category {
     /// Crewed stations: always highlighted, orbit drawn.
     Station,
-    /// Starlink, OneWeb etc.: thousands of near-identical satellites, hidden by default.
+    /// SpaceX Starlink: by far the largest group (~9k). Hidden by default, toggled separately.
+    Starlink,
+    /// OneWeb, Kuiper, Qianfan: other large constellations, hidden by default.
     MegaConstellation,
     Other,
 }
 
 /// ISS (Zarya) and Tiangong (Tianhe core module).
 const STATION_IDS: [u64; 2] = [25544, 48274];
-const MEGA_PREFIXES: [&str; 4] = ["STARLINK", "ONEWEB", "KUIPER", "QIANFAN"];
+const MEGA_PREFIXES: [&str; 3] = ["ONEWEB", "KUIPER", "QIANFAN"];
 
 pub fn categorise(name: &str, norad_id: u64) -> Category {
     if STATION_IDS.contains(&norad_id) {
         Category::Station
+    } else if name.starts_with("STARLINK") {
+        Category::Starlink
     } else if MEGA_PREFIXES.iter().any(|p| name.starts_with(p)) {
         Category::MegaConstellation
     } else {
@@ -168,7 +172,8 @@ mod tests {
     #[test]
     fn categorises_stations_and_constellations() {
         assert_eq!(categorise("ISS (ZARYA)", 25544), Category::Station);
-        assert_eq!(categorise("STARLINK-1007", 44713), Category::MegaConstellation);
+        assert_eq!(categorise("STARLINK-1007", 44713), Category::Starlink);
+        assert_eq!(categorise("ONEWEB-0012", 44057), Category::MegaConstellation);
         assert_eq!(categorise("NOAA 19", 33591), Category::Other);
         assert_eq!(iss().category, Category::Station);
         assert!((iss().period_minutes() - 92.9).abs() < 0.5);

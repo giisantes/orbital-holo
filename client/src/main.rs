@@ -1,5 +1,5 @@
 //! A glowing hologram-style globe with every active satellite
-//! moving in real time. Drag to rotate, scroll to zoom, C toggles Starlink/OneWeb.
+//! moving in real time. Drag to rotate, scroll to zoom, S toggles Starlink, C toggles OneWeb/Kuiper/Qianfan.
 //!
 //! Usage: `cargo run --release [-- <backend URL | path/to/gp.json>]`
 
