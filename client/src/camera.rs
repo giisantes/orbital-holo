@@ -27,7 +27,9 @@ impl Plugin for OrbitCameraPlugin {
                 // panel are ignored inside the system.
                 orbit_input,
                 coast,
+                follow_selection,
                 fly_to,
+                ease_zoom,
                 apply_camera_transform,
             )
                 .chain(),
@@ -40,6 +42,10 @@ pub struct OrbitCamera {
     pub yaw: f32,
     pub pitch: f32,
     pub distance: f32,
+    /// Distance being eased towards (zoom animation); `None` when idle.
+    pub target_distance: Option<f32>,
+    /// Distance to return to when the selection is cleared.
+    pub home_distance: f32,
     /// Spin carried after a drag, in radians per second.
     pub yaw_velocity: f32,
     pub pitch_velocity: f32,
@@ -47,7 +53,15 @@ pub struct OrbitCamera {
 
 impl Default for OrbitCamera {
     fn default() -> Self {
-        Self { yaw: 0.0, pitch: 0.3, distance: 30.0, yaw_velocity: 0.0, pitch_velocity: 0.0 }
+        Self {
+            yaw: 0.0,
+            pitch: 0.3,
+            distance: 30.0,
+            target_distance: None,
+            home_distance: 30.0,
+            yaw_velocity: 0.0,
+            pitch_velocity: 0.0,
+        }
     }
 }
 
@@ -173,6 +187,55 @@ fn fly_to(
     }
 }
 
+/// Camera distance that frames a satellite `radius` units from the Earth's
+/// centre: close enough to feel like zooming in on it, far enough to keep
+/// some of the globe behind it. Works from low orbits out to geostationary.
+pub fn zoom_distance_for(radius: f32) -> f32 {
+    (radius * 1.55).clamp(MIN_DISTANCE + 2.0, MAX_DISTANCE)
+}
+
+/// Selecting a satellite (click, tap, search or pass list) swings the camera
+/// to it and zooms in; clearing the selection zooms back out to where you were.
+fn follow_selection(
+    selection: Res<crate::selection::Selection>,
+    mut last: Local<Option<usize>>,
+    mut fly: ResMut<FlyTo>,
+    dots: Query<(&crate::satellites::SatelliteDot, &Transform), Without<OrbitCamera>>,
+    mut q: Query<&mut OrbitCamera>,
+) {
+    if selection.selected == *last {
+        return;
+    }
+    let previous = std::mem::replace(&mut *last, selection.selected);
+    for mut cam in &mut q {
+        match selection.selected {
+            Some(i) => {
+                if previous.is_none() {
+                    cam.home_distance = cam.distance; // remember where we came from
+                }
+                if let Some((_, tf)) = dots.iter().find(|(d, _)| d.0 == i) {
+                    cam.target_distance = Some(zoom_distance_for(tf.translation.length()));
+                }
+                fly.0 = Some(i);
+            }
+            None => cam.target_distance = Some(cam.home_distance),
+        }
+    }
+}
+
+/// Eases the camera distance towards its target (same feel as the fly-to).
+fn ease_zoom(time: Res<Time>, mut q: Query<&mut OrbitCamera>) {
+    let step = 1.0 - (-FLY_RATE * 0.7 * time.delta_secs()).exp();
+    for mut cam in &mut q {
+        let Some(target) = cam.target_distance else { continue };
+        cam.distance += (target - cam.distance) * step;
+        if (target - cam.distance).abs() < 0.02 {
+            cam.distance = target;
+            cam.target_distance = None;
+        }
+    }
+}
+
 /// Space pauses/resumes rotation. Pausing also cancels any thrown spin, so
 /// the globe stops dead rather than coasting to a halt.
 fn toggle_pause(
@@ -233,11 +296,13 @@ fn orbit_input(
                 (a.position(), b.position()),
             );
             cam.distance = (cam.distance * factor).clamp(MIN_DISTANCE, MAX_DISTANCE);
+            cam.target_distance = None; // the user is zooming: stop animating
             cam.yaw_velocity = 0.0;
             cam.pitch_velocity = 0.0;
         }
-        if mouse_free {
+        if mouse_free && scroll.delta.y != 0.0 {
             cam.distance = zoomed_distance(cam.distance, scroll.delta.y, scroll.unit);
+            cam.target_distance = None; // the user is zooming: stop animating
         }
     }
 }
@@ -338,6 +403,15 @@ mod tests {
                 assert!((MIN_DISTANCE..=MAX_DISTANCE).contains(&d), "{delta} {unit:?} -> {d}");
             }
         }
+    }
+
+    #[test]
+    fn zoom_frames_low_and_high_orbits() {
+        let earth = 6.371;
+        let iss = zoom_distance_for(earth + 0.42);
+        assert!(iss > earth + 0.42 && iss < 15.0, "close to a low-orbit satellite: {iss}");
+        let geo = zoom_distance_for(42.164);
+        assert!(geo > 42.164 && geo <= MAX_DISTANCE, "outside the geostationary ring: {geo}");
     }
 
     #[test]
