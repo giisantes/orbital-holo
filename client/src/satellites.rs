@@ -2,7 +2,7 @@
 //! full SGP4 runs once per second (in parallel), and every frame in between
 //! just nudges each dot along its velocity. That keeps per-frame cost tiny.
 //!
-//! Each satellite's look comes from its `Category`: stations are large, red and
+//! Each satellite's look comes from its `Category`: stations are large, cyan (#00FFFF) and
 //! have their orbit drawn; mega-constellations are hidden until toggled with `C`.
 
 use std::sync::Arc;
@@ -18,10 +18,11 @@ const ORBIT_PATH_REFRESH_SECS: f32 = 10.0;
 
 // Moderate emissive values keep their colour under bloom; very bright
 // values get tone-mapped towards white (the grey look in the first build).
-const STATION_COLOUR: LinearRgba = LinearRgba::rgb(3.0, 0.25, 0.15);
+// #00FFFF, scaled above 1.0 so the station dots glow under bloom.
+const STATION_COLOUR: LinearRgba = LinearRgba::rgb(0.0, 2.0, 2.0);
 const OTHER_COLOUR: LinearRgba = LinearRgba::rgb(1.2, 0.85, 0.15);
 const MEGA_COLOUR: LinearRgba = LinearRgba::rgb(0.15, 0.35, 0.5);
-const STATION_PATH_COLOUR: Color = Color::srgba(1.0, 0.25, 0.2, 0.6);
+const STATION_PATH_COLOUR: Color = Color::srgba(0.0, 1.0, 1.0, 0.6);
 
 pub struct SatellitesPlugin {
     // Arc so the plugin can hand the data to the app without cloning 10k+ items.
