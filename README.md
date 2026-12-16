@@ -15,12 +15,15 @@ You need Rust (via `rustup`) and Go 1.22+.
 On Arch: `sudo pacman -S rustup go alsa-lib systemd-libs wayland libxkbcommon` then `rustup default stable`.
 
 ```sh
-# Terminal 1: data backend (first start downloads the data, ~10 s)
-cd backend && go run .
-
-# Terminal 2: the globe (first build takes a while: Bevy is large)
-cd client && cargo run --release
+./run.sh
 ```
+
+This builds and starts the backend, waits until it has satellite data, opens the
+globe, and stops the backend when you close the window. The first build of the
+client takes several minutes: Bevy is large.
+
+To run the parts separately, start `cd backend && go run .` and leave it running,
+then `cd client && cargo run --release` in a second terminal.
 
 Offline: save `https://celestrak.org/NORAD/elements/gp.php?GROUP=active&FORMAT=json`
 once and run `cargo run --release -- path/to/active.json`.
