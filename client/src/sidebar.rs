@@ -26,7 +26,8 @@ impl Plugin for SidebarPlugin {
             .insert_resource(SidebarState { open: true })
             .add_systems(Startup, count_categories)
             .add_systems(Update, toggle_sidebar_key)
-            .add_systems(EguiPrimaryContextPass, (install_fonts, draw_sidebar).chain());
+            .init_resource::<FontsReady>()
+            .add_systems(EguiPrimaryContextPass, (draw_sidebar, install_fonts).chain());
     }
 }
 
@@ -57,9 +58,15 @@ fn count_categories(mut commands: Commands, catalogue: Res<Catalogue>) {
     commands.insert_resource(c);
 }
 
-/// Registers Orbitron as a named font family, once, on the first UI frame.
-fn install_fonts(mut contexts: EguiContexts, mut done: Local<bool>) -> Result {
-    if *done {
+/// egui applies `set_fonts` from the *next* frame, so the sidebar must not
+/// use Orbitron until a frame after it was registered (doing so panics).
+#[derive(Resource, Default)]
+struct FontsReady(bool);
+
+/// Registers Orbitron as a named font family, once. Runs after `draw_sidebar`,
+/// so the first frame draws nothing and every later frame has the font.
+fn install_fonts(mut contexts: EguiContexts, mut ready: ResMut<FontsReady>) -> Result {
+    if ready.0 {
         return Ok(());
     }
     let mut fonts = egui::FontDefinitions::default();
@@ -71,7 +78,7 @@ fn install_fonts(mut contexts: EguiContexts, mut done: Local<bool>) -> Result {
         .families
         .insert(egui::FontFamily::Name(DISPLAY_FONT.into()), vec![DISPLAY_FONT.to_owned()]);
     contexts.ctx_mut()?.set_fonts(fonts);
-    *done = true;
+    ready.0 = true;
     Ok(())
 }
 
@@ -99,7 +106,11 @@ fn draw_sidebar(
     mut state: ResMut<SidebarState>,
     mut filter: ResMut<ViewFilter>,
     counts: Option<Res<CategoryCounts>>,
+    fonts: Res<FontsReady>,
 ) -> Result {
+    if !fonts.0 {
+        return Ok(());
+    }
     let ctx = contexts.ctx_mut()?;
     let Some(counts) = counts else { return Ok(()) };
     // Panels attach to a Ui covering the window (egui 0.36 API).
@@ -182,4 +193,52 @@ fn draw_sidebar(
             });
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn register(ctx: &egui::Context) {
+        let mut fonts = egui::FontDefinitions::default();
+        fonts.font_data.insert(
+            DISPLAY_FONT.to_owned(),
+            std::sync::Arc::new(egui::FontData::from_static(ORBITRON)),
+        );
+        fonts
+            .families
+            .insert(egui::FontFamily::Name(DISPLAY_FONT.into()), vec![DISPLAY_FONT.to_owned()]);
+        ctx.set_fonts(fonts);
+    }
+
+    fn draw_heading(ctx: &egui::Context) {
+        egui::Area::new(egui::Id::new("t")).show(ctx, |ui| ui.label(display("ORBITAL HOLO", 18.0)));
+    }
+
+    /// One egui frame, the same way bevy_egui drives it.
+    fn frame(ctx: &egui::Context, f: impl FnOnce(&egui::Context)) {
+        ctx.begin_pass(Default::default());
+        f(ctx);
+        // Nothing renders here, so discard the texture updates explicitly.
+        ctx.end_pass().textures_delta.clear();
+    }
+
+    /// The order the app uses: register on frame 1, draw from frame 2.
+    #[test]
+    fn orbitron_usable_the_frame_after_registering() {
+        let ctx = egui::Context::default();
+        frame(&ctx, register);
+        frame(&ctx, draw_heading);
+    }
+
+    /// Documents the egui behaviour that crashed the first build.
+    #[test]
+    #[should_panic(expected = "not bound to any fonts")]
+    fn orbitron_not_usable_in_the_same_frame() {
+        let ctx = egui::Context::default();
+        frame(&ctx, |ctx| {
+            register(ctx);
+            draw_heading(ctx);
+        });
+    }
 }
