@@ -29,7 +29,7 @@ impl Plugin for AboveMePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<AboveMe>()
             .init_resource::<GeoInbox>()
-            .add_systems(Update, (receive_geolocation, run_search, place_marker));
+            .add_systems(Update, (receive_geolocation, run_search, place_marker, pulse_marker));
     }
 }
 
@@ -105,9 +105,17 @@ fn run_search(catalogue: Res<Catalogue>, mut state: ResMut<AboveMe>) {
     }
 }
 
-/// A small cyan marker at the chosen location, fixed to the turning Earth.
+/// A "you are here" pin at the chosen location, fixed to the turning Earth:
+/// a ring flat on the ground, a stalk and a head. Amber, so it can't be
+/// mistaken for a satellite dot (white) or an orbit (cyan).
 #[derive(Component)]
 struct LocationMarker;
+
+/// The ground ring, which pulses gently.
+#[derive(Component)]
+struct MarkerRing;
+
+const MARKER_COLOUR: Color = Color::srgb(1.0, 0.6, 0.1);
 
 fn place_marker(
     mut commands: Commands,
@@ -121,27 +129,49 @@ fn place_marker(
         return;
     }
     let Some(obs) = state.observer else { return };
-    let radius = (orbit::EARTH_RADIUS_KM / orbit::KM_PER_UNIT) as f32 * 1.004;
+    let radius = (orbit::EARTH_RADIUS_KM / orbit::KM_PER_UNIT) as f32 * 1.002;
     let at = Vec3::from(orbit::lat_lon_to_render(obs.lat_deg, obs.lon_deg, radius));
+    let pose = marker_pose(at);
     if let Ok(mut tf) = marker.single_mut() {
-        tf.translation = at;
+        *tf = pose;
         return;
     }
     let Ok(earth) = earth.single() else { return };
+    let material = materials.add(StandardMaterial { base_color: MARKER_COLOUR, unlit: true, ..default() });
     let marker = commands
-        .spawn((
-            LocationMarker,
-            // Bigger than the satellite dots so it reads as "you are here".
-            Mesh3d(meshes.add(Sphere::new(0.14).mesh().ico(2).unwrap())),
-            MeshMaterial3d(materials.add(StandardMaterial {
-                emissive: LinearRgba::rgb(0.0, 3.0, 3.0),
-                unlit: true,
-                ..default()
-            })),
-            Transform::from_translation(at),
-        ))
+        .spawn((LocationMarker, pose, Visibility::default()))
+        .with_children(|pin| {
+            pin.spawn((
+                MarkerRing,
+                Mesh3d(meshes.add(Torus::new(0.2, 0.24))),
+                MeshMaterial3d(material.clone()),
+            ));
+            pin.spawn((
+                Mesh3d(meshes.add(Cylinder::new(0.022, 0.5))),
+                MeshMaterial3d(material.clone()),
+                Transform::from_xyz(0.0, 0.25, 0.0),
+            ));
+            pin.spawn((
+                Mesh3d(meshes.add(Sphere::new(0.09).mesh().ico(2).unwrap())),
+                MeshMaterial3d(material),
+                Transform::from_xyz(0.0, 0.5, 0.0),
+            ));
+        })
         .id();
     commands.entity(earth).add_child(marker);
+}
+
+/// Stands the pin up on the surface: its local Y axis points straight out.
+fn marker_pose(surface_point: Vec3) -> Transform {
+    Transform::from_translation(surface_point)
+        .with_rotation(Quat::from_rotation_arc(Vec3::Y, surface_point.normalize()))
+}
+
+fn pulse_marker(time: Res<Time>, mut rings: Query<&mut Transform, With<MarkerRing>>) {
+    let scale = 1.0 + 0.35 * (time.elapsed_secs() * 2.5).sin().abs();
+    for mut ring in &mut rings {
+        ring.scale = Vec3::new(scale, 1.0, scale);
+    }
 }
 
 /// "in 2 h 14 min", "in 9 min", "now".
@@ -222,6 +252,13 @@ fn receive_geolocation(inbox: Res<GeoInbox>, catalogue: Res<Catalogue>, mut stat
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pin_points_away_from_the_earth() {
+        let at = Vec3::new(1.0, 2.0, -3.0);
+        let up = marker_pose(at).rotation * Vec3::Y;
+        assert!(up.dot(at.normalize()) > 0.9999);
+    }
 
     #[test]
     fn time_until_reads_naturally() {

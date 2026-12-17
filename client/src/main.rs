@@ -12,6 +12,7 @@ mod holo;
 mod info_panel;
 mod layout;
 mod links;
+mod lookup;
 mod model;
 mod orbit;
 mod passes;
@@ -53,6 +54,7 @@ fn main() {
         .add_plugins((
             holo::HoloPlugin,
             model::ModelPlugin,
+            lookup::LookupPlugin,
             camera::OrbitCameraPlugin,
             earth::EarthPlugin,
             satellites::SatellitesPlugin::new(source),

@@ -96,6 +96,7 @@ The backend means visitors never hit CelesTrak directly; it refreshes at most ev
 - `above_me.rs`: "What's above me?" search, spread across frames; browser geolocation
 - `touch.rs`: touch gestures (drag, pinch, tap)
 - `links.rs`: "find out more" links (Heavens-Above, N2YO, In-The-Sky.org) built only from the NORAD ID
+- `lookup.rs`: place-name search and Wikipedia article lookup
 - `sidebar.rs`: collapsible sidebar (egui) with layer toggles
 
 ## Roadmap
@@ -106,6 +107,7 @@ The backend means visitors never hit CelesTrak directly; it refreshes at most ev
   - [x] collapsible sidebar with layer toggles, hide-all, auto-rotate with momentum
   - [x] click to select, hover names
   - [x] info panel (speed, altitude, position, launch date, owner from SATCAT) and search by name / NORAD ID
+  - [x] Wikipedia link for the selected object, looked up on Wikidata by NORAD ID
 - [x] **Web**: WebAssembly build on GitHub Pages, touch controls (drag, pinch, tap), orbital data
   refreshed by a scheduled GitHub Action so no server is needed
 - [ ] **What's above me?** (simple mode)
@@ -113,7 +115,7 @@ The backend means visitors never hit CelesTrak directly; it refreshes at most ev
     time, duration, peak height and direction, flagged when visible to the eye; click one to see it
   - [ ] a simple sky view, and a spotting guide: a small star chart with constellation lines
     showing the satellite's track and times across the sky
-  - [ ] place-name search (#2)
+  - [x] place-name search (Open-Meteo geocoding) and an amber "you are here" pin
 - [x] **M3**: zoom animation, hologram-shaded spinning procedural models by object type (detailed NASA models still to come)
 - [ ] **M4**: mass/size from GCAT, crew info, debris toggle, upcoming launches
 - [ ] **M5**: advanced mode (off by default, enabled in settings) for hobbyists and professionals

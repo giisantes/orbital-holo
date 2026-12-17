@@ -31,6 +31,7 @@ fn draw_info_panel(
     snapshot: Res<Snapshot>,
     mut selection: ResMut<Selection>,
     mut rects: ResMut<PanelRects>,
+    wiki: Res<crate::lookup::WikiLinks>,
 ) -> Result {
     rects.info = None;
     rects.model = None;
@@ -119,6 +120,12 @@ fn draw_info_panel(
 
         ui.add_space(8.0);
         ui.label(display("FIND OUT MORE", 11.0));
+        // Checked in lookup.rs to be an en.wikipedia.org article URL.
+        if let Some(url) = wiki.get(sat.norad_id) {
+            ui.hyperlink_to("Wikipedia", url).on_hover_text("What it is and what it's for");
+        } else if wiki.is_loading(sat.norad_id) {
+            ui.label(egui::RichText::new("Wikipedia…").weak());
+        }
         for link in links::links_for(sat.norad_id) {
             // Opens in the default browser (new tab on the web build).
             ui.hyperlink_to(link.text, &link.url).on_hover_text(link.hint);

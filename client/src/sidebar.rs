@@ -251,6 +251,7 @@ fn draw_sidebar(
     mut selection: ResMut<Selection>,
     mut fly_to: ResMut<FlyTo>,
     mut above: ResMut<AboveMe>,
+    mut places: ResMut<crate::lookup::PlaceSearch>,
     geo: Res<GeoInbox>,
     catalogue: Res<Catalogue>,
     counts: Option<Res<CategoryCounts>>,
@@ -339,6 +340,35 @@ fn draw_sidebar(
                 .id_salt("above_me_section")
                 .default_open(true)
                 .show(ui, |ui| {
+                // Type a place instead of coordinates.
+                let field = ui.add(
+                    egui::TextEdit::singleline(&mut places.query)
+                        .hint_text("Town or city")
+                        .desired_width(f32::INFINITY),
+                );
+                if field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                    places.start();
+                }
+                if places.busy {
+                    ui.label(egui::RichText::new("Looking up…").weak());
+                } else if let Some(m) = &places.message {
+                    ui.label(egui::RichText::new(m).weak());
+                }
+                let mut chosen = None;
+                for place in &places.results {
+                    if ui.selectable_label(false, &place.label).clicked() {
+                        chosen = Some(place.clone());
+                    }
+                }
+                if let Some(place) = chosen {
+                    above.lat_input = (place.lat * 100.0).round() / 100.0;
+                    above.lon_input = (place.lon * 100.0).round() / 100.0;
+                    places.query = place.label;
+                    places.results.clear();
+                    if !catalogue.0.is_empty() && above.search.is_none() {
+                        above.start(&catalogue);
+                    }
+                }
                 ui.horizontal(|ui| {
                     ui.label("Lat");
                     ui.add(egui::DragValue::new(&mut above.lat_input).speed(0.05).range(-90.0..=90.0).max_decimals(2));
