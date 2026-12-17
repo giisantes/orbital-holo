@@ -334,63 +334,68 @@ fn draw_sidebar(
             }
             // "What's above me?": location, search, and upcoming passes.
             ui.add_space(12.0);
-            ui.label(display("ABOVE ME", 11.0));
-            ui.horizontal(|ui| {
-                ui.label("Lat");
-                ui.add(egui::DragValue::new(&mut above.lat_input).speed(0.05).range(-90.0..=90.0).max_decimals(2));
-                ui.label("Lon");
-                ui.add(egui::DragValue::new(&mut above.lon_input).speed(0.05).range(-180.0..=180.0).max_decimals(2));
-            });
-            ui.horizontal(|ui| {
-                if above_me::GEOLOCATION_AVAILABLE
-                    && ui.button("Use my location").on_hover_text("Your browser will ask first").clicked()
-                {
-                    above_me::request_geolocation(&geo);
-                }
-                let searching = above.search.is_some();
-                if ui.add_enabled(!searching && !catalogue.0.is_empty(), egui::Button::new("Find passes")).clicked() {
-                    above.start(&catalogue);
-                }
-            });
-            if let Some(p) = above.progress() {
-                ui.add(egui::ProgressBar::new(p).text("Searching the next 12 h…"));
-            } else if let Some(m) = &above.message {
-                ui.label(egui::RichText::new(m).color(egui::Color32::from_rgb(255, 150, 120)));
-            } else if above.observer.is_some() {
-                let visible = above.results.iter().filter(|p| p.visible_to_eye).count();
-                ui.label(egui::RichText::new(format!(
-                    "{} passes in the next {} h, {visible} visible to the eye",
-                    above.results.len(),
-                    above_me::SEARCH_HOURS
-                )).weak());
-                let now = chrono::Utc::now().naive_utc();
-                for pass in above.results.iter().take(MAX_PASSES_SHOWN) {
-                    let sat = &catalogue.0[pass.index];
-                    let local = chrono::Local.from_utc_datetime(&pass.rise).format("%H:%M");
-                    let mut text = egui::text::LayoutJob::default();
-                    let body = egui::TextFormat { color: ui.visuals().text_color(), ..Default::default() };
-                    let weak = egui::TextFormat { color: ui.visuals().weak_text_color(), ..Default::default() };
-                    text.append(&format!("{}\n", sat.name), 0.0, body.clone());
-                    text.append(
-                        &format!(
-                            "{local} · {} · {:.0} min · max {:.0}° · {} to {}",
-                            above_me::format_until((pass.rise - now).num_minutes()),
-                            pass.duration_minutes(),
-                            pass.max_elevation_deg,
-                            crate::passes::compass(pass.rise_azimuth_deg),
-                            crate::passes::compass(pass.set_azimuth_deg),
-                        ),
-                        0.0,
-                        weak,
-                    );
-                    if pass.visible_to_eye {
-                        text.append(" · visible", 0.0, egui::TextFormat { color: ACCENT, ..Default::default() });
+            // Collapsible: the pass list is long and not everyone needs it.
+            egui::CollapsingHeader::new(display("ABOVE ME", 11.0))
+                .id_salt("above_me_section")
+                .default_open(true)
+                .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label("Lat");
+                    ui.add(egui::DragValue::new(&mut above.lat_input).speed(0.05).range(-90.0..=90.0).max_decimals(2));
+                    ui.label("Lon");
+                    ui.add(egui::DragValue::new(&mut above.lon_input).speed(0.05).range(-180.0..=180.0).max_decimals(2));
+                });
+                ui.horizontal(|ui| {
+                    if above_me::GEOLOCATION_AVAILABLE
+                        && ui.button("Use my location").on_hover_text("Your browser will ask first").clicked()
+                    {
+                        above_me::request_geolocation(&geo);
                     }
-                    if ui.selectable_label(selection.selected == Some(pass.index), text).clicked() {
-                        picked = Some(pass.index);
+                    let searching = above.search.is_some();
+                    if ui.add_enabled(!searching && !catalogue.0.is_empty(), egui::Button::new("Find passes")).clicked() {
+                        above.start(&catalogue);
+                    }
+                });
+                if let Some(p) = above.progress() {
+                    ui.add(egui::ProgressBar::new(p).text("Searching the next 12 h…"));
+                } else if let Some(m) = &above.message {
+                    ui.label(egui::RichText::new(m).color(egui::Color32::from_rgb(255, 150, 120)));
+                } else if above.observer.is_some() {
+                    let visible = above.results.iter().filter(|p| p.visible_to_eye).count();
+                    ui.label(egui::RichText::new(format!(
+                        "{} passes in the next {} h, {visible} visible to the eye",
+                        above.results.len(),
+                        above_me::SEARCH_HOURS
+                    )).weak());
+                    let now = chrono::Utc::now().naive_utc();
+                    for pass in above.results.iter().take(MAX_PASSES_SHOWN) {
+                        let sat = &catalogue.0[pass.index];
+                        let local = chrono::Local.from_utc_datetime(&pass.rise).format("%H:%M");
+                        let mut text = egui::text::LayoutJob::default();
+                        let body = egui::TextFormat { color: ui.visuals().text_color(), ..Default::default() };
+                        let weak = egui::TextFormat { color: ui.visuals().weak_text_color(), ..Default::default() };
+                        text.append(&format!("{}\n", sat.name), 0.0, body.clone());
+                        text.append(
+                            &format!(
+                                "{local} · {} · {:.0} min · max {:.0}° · {} to {}",
+                                above_me::format_until((pass.rise - now).num_minutes()),
+                                pass.duration_minutes(),
+                                pass.max_elevation_deg,
+                                crate::passes::compass(pass.rise_azimuth_deg),
+                                crate::passes::compass(pass.set_azimuth_deg),
+                            ),
+                            0.0,
+                            weak,
+                        );
+                        if pass.visible_to_eye {
+                            text.append(" · visible", 0.0, egui::TextFormat { color: ACCENT, ..Default::default() });
+                        }
+                        if ui.selectable_label(selection.selected == Some(pass.index), text).clicked() {
+                            picked = Some(pass.index);
+                        }
                     }
                 }
-            }
+                });
 
             if let Some(i) = picked {
                 // Make sure the result is visible, then select it and face it.
