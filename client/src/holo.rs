@@ -3,7 +3,9 @@
 //! build needs no extra files.
 
 use bevy::{
-    asset::embedded_asset, prelude::*, reflect::TypePath, render::render_resource::{AsBindGroup, ShaderType},
+    asset::embedded_asset, prelude::*, reflect::TypePath, mesh::MeshVertexBufferLayoutRef,
+    pbr::{MaterialPipeline, MaterialPipelineKey},
+    render::render_resource::{AsBindGroup, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError},
     shader::ShaderRef,
 };
 
@@ -54,5 +56,19 @@ impl Material for HoloMaterial {
     // Additive: glows over what's behind it and never darkens it.
     fn alpha_mode(&self) -> AlphaMode {
         AlphaMode::Add
+    }
+
+    // A glow must never hide what's behind it (the coastlines sit just under
+    // the globe's shell), so it doesn't write depth.
+    fn specialize(
+        _pipeline: &MaterialPipeline,
+        descriptor: &mut RenderPipelineDescriptor,
+        _layout: &MeshVertexBufferLayoutRef,
+        _key: MaterialPipelineKey<Self>,
+    ) -> Result<(), SpecializedMeshPipelineError> {
+        if let Some(depth) = descriptor.depth_stencil.as_mut() {
+            depth.depth_write_enabled = Some(false);
+        }
+        Ok(())
     }
 }

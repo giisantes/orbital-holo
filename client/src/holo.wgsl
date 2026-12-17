@@ -23,6 +23,6 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let rim = pow(1.0 - clamp(abs(dot(n, v)), 0.0, 1.0), holo.fresnel_power);
     let wave = 0.5 + 0.5 * sin(in.world_position.y * holo.scan_density - globals.time * holo.scan_speed);
     let scan = smoothstep(0.92, 1.0, wave);
-    let intensity = holo.base + rim + 0.5 * scan * (0.25 + rim);
+    let intensity = holo.base + rim + scan * (0.05 + 0.4 * rim);
     return vec4<f32>(holo.color.rgb * intensity, 1.0);
 }

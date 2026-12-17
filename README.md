@@ -83,7 +83,7 @@ The backend means visitors never hit CelesTrak directly; it refreshes at most ev
 - `source.rs`: where data comes from (backend, file, or files next to the web page), loaded in the background
 - `satellites.rs`: Bevy plugin for snapshots and moving the dots
 - `earth.rs`: hologram Earth (coastlines, grid, sidereal rotation)
-- `holo.rs` + `holo.wgsl`: hologram material (fresnel rim, scan lines)
+- `holo.rs` + `holo.wgsl`: hologram material (fresnel rim, scan lines) for the models
 - `model.rs`: spinning hologram model of the selected object in the info panel
 - `camera.rs`: orbit camera controls (drag, throw momentum, auto-rotate)
 - `picking.rs`: pure screen-space picking maths (nearest dot, Earth occlusion, click vs drag)
@@ -114,7 +114,7 @@ The backend means visitors never hit CelesTrak directly; it refreshes at most ev
   - [ ] a simple sky view, and a spotting guide: a small star chart with constellation lines
     showing the satellite's track and times across the sky
   - [ ] place-name search (#2)
-- [x] **M3**: zoom animation, hologram shader, spinning procedural models by object type (detailed NASA models still to come)
+- [x] **M3**: zoom animation, hologram-shaded spinning procedural models by object type (detailed NASA models still to come)
 - [ ] **M4**: mass/size from GCAT, crew info, debris toggle, upcoming launches
 - [ ] **M5**: advanced mode (off by default, enabled in settings) for hobbyists and professionals
   - precise pass predictions and az/el, RA/Dec along the track for telescope users
