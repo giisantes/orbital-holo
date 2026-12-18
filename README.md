@@ -120,7 +120,7 @@ The backend means visitors never hit CelesTrak directly; it refreshes at most ev
     showing the satellite's track and times across the sky
   - [x] "how to spot it" sky chart: stars, constellations and the pass track with times
   - [x] place-name search (Open-Meteo geocoding) and an amber "you are here" pin
-- [x] **M3**: zoom animation, hologram-shaded spinning procedural models by object type (detailed NASA models still to come)
+- [x] **M3**: zoom animation, hologram-shaded spinning procedural models by object type with detailed models of the ISS, Tiangong, Hubble and Starlink
 - [x] **M4**: mass/size from GCAT, who is on board the stations, debris layer (major break-ups), upcoming launches
 - [x] **M5**: advanced mode: orbital elements, rough position uncertainty and what it means for a pass (± seconds, ± degrees), RA/Dec at the peak, day/night line, ground track
   - precise pass predictions and az/el, RA/Dec along the track for telescope users
