@@ -38,7 +38,7 @@ chrono = { version = "0.4.46", default-features = false, features = ["std", "clo
 # Browser geolocation for "What's above me?" (versions already used by Bevy).
 wasm-bindgen = "0.2.130"
 js-sys = "0.3.107"
-web-sys = { version = "0.3.107", features = ["Window", "Navigator", "Geolocation"] }
+web-sys = { version = "0.3.107", features = ["Window", "Navigator", "Geolocation", "Document", "Element", "HtmlAnchorElement", "Blob", "BlobPropertyBag", "Url"] }
 
 # Bevy is slow to compile in debug; optimise dependencies but keep our code fast to rebuild.
 [profile.dev]
@@ -46,3 +46,11 @@ opt-level = 1
 
 [profile.dev.package."*"]
 opt-level = 3
+
+# Smaller, faster download for the web build. Bevy runs fine at opt-level
+# "s", and thin LTO drops a lot of dead code. (Fat LTO saves a little more
+# but needs more memory than a CI runner or small laptop has.)
+[profile.release]
+opt-level = "s"
+lto = "thin"
+strip = "debuginfo"

@@ -27,8 +27,30 @@
     const boot = document.getElementById("boot");
     const isWebGlProblem = (e) => /webgl|adapter|gpu|wgpu/i.test(String(e));
     // Dynamic import, so a failed download of the app itself is caught too.
+    // Download the app with a progress readout (it's ~10 MB). The size is
+    // filled in by build.sh; if it's missing, just show megabytes so far.
+    const wasmBytes = Number("__WASM_BYTES__") || 0;
+    async function fetchWithProgress(url) {
+      const response = await fetch(url);
+      if (!response.ok || !response.body) return response;
+      const reader = response.body.getReader();
+      const chunks = [];
+      let received = 0;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        chunks.push(value);
+        received += value.length;
+        const mb = (received / 1048576).toFixed(1);
+        boot.textContent = wasmBytes
+          ? `Loading Orbital Holo… ${Math.min(99, Math.floor((received / wasmBytes) * 100))}%`
+          : `Loading Orbital Holo… ${mb} MB`;
+      }
+      boot.textContent = "Starting Orbital Holo…";
+      return new Response(new Blob(chunks), { headers: { "Content-Type": "application/wasm" } });
+    }
     import("./orbital-holo.js")
-      .then((app) => app.default())
+      .then((app) => app.default({ module_or_path: fetchWithProgress("./orbital-holo_bg.wasm") }))
       .catch((e) => {
         // Bevy's event loop throws on purpose to hand control to the browser.
         if (String(e).includes("Using exceptions for control flow")) return;

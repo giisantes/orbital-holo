@@ -345,13 +345,20 @@ fn draw_sidebar(
                 .id_salt("above_me_section")
                 .default_open(true)
                 .show(ui, |ui| {
-                // Type a place instead of coordinates.
-                let field = ui.add(
-                    egui::TextEdit::singleline(&mut places.query)
-                        .hint_text("Town or city")
-                        .desired_width(f32::INFINITY),
-                );
-                if field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                // Type a place instead of coordinates. Enter or the button
+                // searches (phone keyboards don't always send Enter).
+                let go = ui
+                    .horizontal(|ui| {
+                        let field = ui.add(
+                            egui::TextEdit::singleline(&mut places.query)
+                                .hint_text("Town or city")
+                                .desired_width(ui.available_width() - 36.0),
+                        );
+                        let button = ui.button("Go");
+                        button.clicked() || (field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)))
+                    })
+                    .inner;
+                if go {
                     places.start();
                 }
                 if places.busy {
@@ -396,15 +403,22 @@ fn draw_sidebar(
                 } else if let Some(m) = &above.message {
                     ui.label(egui::RichText::new(m).color(egui::Color32::from_rgb(255, 150, 120)));
                 } else if above.observer.is_some() {
-                    let visible = above.results.iter().filter(|p| p.visible_to_eye).count();
+                    let visible = above.results.iter().filter(|p| above_me::easy_to_see(p)).count();
                     ui.label(egui::RichText::new(format!(
                         "{} passes in the next {} h, {visible} visible to the eye",
                         above.results.len(),
                         above_me::SEARCH_HOURS
                     )).weak());
+                    ui.checkbox(&mut above.visible_only, "Only ones I can see").on_hover_text(
+                        "Low-orbit passes that are sunlit while your sky is dark. Higher satellites are too faint to see without a telescope",
+                    );
+                    if above.visible_only && visible == 0 && !above.results.is_empty() {
+                        ui.label(egui::RichText::new("None visible to the eye in this window: try again later or untick this").weak());
+                    }
                     let now = chrono::Utc::now().naive_utc();
                     let mut spot = None;
-                    for pass in above.results.iter().take(MAX_PASSES_SHOWN) {
+                    let only_visible = above.visible_only;
+                    for pass in above.results.iter().filter(|p| !only_visible || above_me::easy_to_see(p)).take(MAX_PASSES_SHOWN) {
                         let sat = &catalogue.0[pass.index];
                         let local = chrono::Local.from_utc_datetime(&pass.rise).format("%H:%M");
                         let mut text = egui::text::LayoutJob::default();
@@ -423,7 +437,7 @@ fn draw_sidebar(
                             0.0,
                             weak,
                         );
-                        if pass.visible_to_eye {
+                        if above_me::easy_to_see(pass) {
                             text.append(" · visible", 0.0, egui::TextFormat { color: ACCENT, ..Default::default() });
                         }
                         if ui.selectable_label(selection.selected == Some(pass.index), text).clicked() {

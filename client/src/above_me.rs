@@ -44,6 +44,9 @@ pub struct AboveMe {
     pub results: Vec<Pass>,
     /// Pass shown in the "how to spot it" chart (skychart.rs).
     pub chart: Option<Pass>,
+    /// List only passes you can see by eye (on by default: that's what most
+    /// people are asking).
+    pub visible_only: bool,
     /// Shown under the controls (e.g. location permission denied).
     pub message: Option<String>,
 }
@@ -51,7 +54,7 @@ pub struct AboveMe {
 impl Default for AboveMe {
     fn default() -> Self {
         // Greenwich until the user picks somewhere.
-        Self { lat_input: 51.48, lon_input: 0.0, observer: None, search: None, results: Vec::new(), chart: None, message: None }
+        Self { lat_input: 51.48, lon_input: 0.0, observer: None, search: None, results: Vec::new(), chart: None, visible_only: true, message: None }
     }
 }
 
@@ -189,6 +192,16 @@ pub fn always_up(pass: &Pass, start: &chrono::NaiveDateTime) -> bool {
         && pass.duration_minutes() >= SEARCH_HOURS * 60.0 - 2.0 * STEP_SECS as f64 / 60.0
 }
 
+/// A pass worth going outside for without a telescope: sunlit against a dark
+/// sky, and short, because only low-orbit satellites (which cross the sky in
+/// minutes) are bright enough to see by eye. Hour-long passes are high-orbit
+/// objects far too faint to spot.
+pub fn easy_to_see(pass: &Pass) -> bool {
+    pass.visible_to_eye && pass.duration_minutes() <= MAX_NAKED_EYE_PASS_MINUTES
+}
+
+const MAX_NAKED_EYE_PASS_MINUTES: f64 = 25.0;
+
 /// "in 2 h 14 min", "in 9 min", "now".
 pub fn format_until(minutes: i64) -> String {
     match minutes {
@@ -267,6 +280,23 @@ fn receive_geolocation(inbox: Res<GeoInbox>, catalogue: Res<Catalogue>, mut stat
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_short_sunlit_passes_count_as_easy_to_see() {
+        let t = chrono::NaiveDate::from_ymd_opt(2026, 12, 18).unwrap().and_hms_opt(18, 0, 0).unwrap();
+        let pass = |minutes, visible_to_eye| Pass {
+            index: 0,
+            rise: t,
+            set: t + chrono::Duration::minutes(minutes),
+            max_elevation_deg: 60.0,
+            rise_azimuth_deg: 0.0,
+            set_azimuth_deg: 180.0,
+            visible_to_eye,
+        };
+        assert!(easy_to_see(&pass(6, true)));
+        assert!(!easy_to_see(&pass(6, false)));
+        assert!(!easy_to_see(&pass(300, true)), "high orbit: too faint");
+    }
 
     #[test]
     fn pin_points_away_from_the_earth() {

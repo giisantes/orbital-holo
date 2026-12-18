@@ -236,8 +236,10 @@ fn draw_labels(
     if let Some(i) = selection.selected {
         if let Some((_, tf)) = dots.iter().find(|(d, _)| d.0 == i) {
             let hidden = picking::hidden_behind_sphere(cam_tf.translation(), tf.translation, earth_radius());
+            // Not under a panel, or under a window such as the sky chart.
             if let (false, Ok(p)) = (hidden, camera.world_to_viewport(cam_tf, tf.translation))
                 && !rects.contains(p)
+                && ctx.layer_id_at(egui::pos2(p.x, p.y)).is_none_or(|l| l.order == egui::Order::Background)
             {
                 name_tag(ctx, "selected_label", p, &catalogue.0[i].name, true);
             }

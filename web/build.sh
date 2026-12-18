@@ -45,7 +45,9 @@ else
     echo "wasm-opt not found: skipping size optimisation"
 fi
 
-cp web/index.html "$OUT/"
+# The page shows download progress; it needs the uncompressed size, since the
+# server may gzip the file and Content-Length then gives the compressed size.
+sed "s/__WASM_BYTES__/$(stat -c%s "$OUT/orbital-holo_bg.wasm")/" web/index.html > "$OUT/index.html"
 
 # Local data for testing; the GitHub Action downloads fresh copies instead.
 for pair in "active:gp" "satcat-active:satcat"; do

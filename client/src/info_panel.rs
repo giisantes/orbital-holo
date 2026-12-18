@@ -34,6 +34,7 @@ fn draw_info_panel(
     wiki: Res<crate::lookup::WikiLinks>,
     extras: Res<crate::extras::Extras>,
     advanced: Res<crate::advanced::Advanced>,
+    above: Res<crate::above_me::AboveMe>,
 ) -> Result {
     rects.info = None;
     rects.model = None;
@@ -65,6 +66,11 @@ fn draw_info_panel(
 
     let mut close = false;
     let placement = layout::info_placement(space.width(), space.height());
+    // On a phone the bottom sheet would cover the sky chart: the chart wins
+    // while it's open.
+    if matches!(placement, InfoPlacement::Bottom { .. }) && above.chart.is_some() {
+        return Ok(());
+    }
     let panel = match placement {
         InfoPlacement::Right { width } => egui::Panel::right("info_panel").exact_size(width),
         InfoPlacement::Bottom { height } => egui::Panel::bottom("info_panel_bottom").exact_size(height),

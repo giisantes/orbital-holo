@@ -139,6 +139,7 @@ fn draw_chart(
     catalogue: Res<Catalogue>,
     mut above: ResMut<AboveMe>,
     advanced: Res<crate::advanced::Advanced>,
+    mut saved: Local<Option<(usize, String)>>,
 ) -> Result {
     let (Some(pass), Some(obs)) = (above.chart.clone(), above.observer) else { return Ok(()) };
     if !fonts.0 {
@@ -153,20 +154,43 @@ fn draw_chart(
     let peak_time = points.iter().max_by(|a, b| a.elevation_deg.total_cmp(&b.elevation_deg)).map(|p| p.time).unwrap_or(pass.rise);
 
     let mut open = true;
-    egui::Window::new(sidebar::display("HOW TO SPOT IT", 12.0))
+    // On phones the chart fills the width at the top of the screen, and the
+    // contents scroll if the screen is short.
+    let screen = ctx.content_rect();
+    let narrow = screen.width() < crate::layout::PHONE_WIDTH;
+    let mut window = egui::Window::new(sidebar::display("HOW TO SPOT IT", 12.0))
         .id(egui::Id::new("sky_chart"))
         .open(&mut open)
         .collapsible(false)
         .resizable(false)
         .default_width(360.0)
-        .frame(egui::Frame::window(&ctx.global_style()).fill(PANEL_BG))
-        .show(ctx, |ui| {
+        .frame(egui::Frame::window(&ctx.global_style()).fill(PANEL_BG));
+    if narrow {
+        window = window
+            .fixed_pos(egui::pos2(8.0, 8.0))
+            .fixed_size([screen.width() - 30.0, screen.height() - 70.0])
+            .constrain(false);
+    }
+    window.show(ctx, |ui| {
+        egui::ScrollArea::vertical().max_height(screen.height() - 80.0).auto_shrink([false, true]).show(ui, |ui| {
             ui.label(egui::RichText::new(&sat.name).color(ACCENT).strong());
-            let size = ui.available_width().min(ctx.content_rect().height() - 200.0).clamp(220.0, 400.0);
+            let size = ui.available_width().min(screen.height() - 260.0).clamp(160.0, 400.0);
             let (rect, _) = ui.allocate_exact_size(egui::vec2(size, size), egui::Sense::hover());
             let near = paint(ui.painter_at(rect.expand(2.0)), rect, obs, &peak_time, &points);
             ui.add_space(4.0);
-            ui.label(directions(&points, &pass, near.as_deref()));
+            let text = directions(&points, &pass, near.as_deref());
+            ui.label(&text);
+            ui.horizontal_wrapped(|ui| {
+                if ui.button("Add to calendar").on_hover_text("With a reminder 10 minutes before").clicked() {
+                    let now = chrono::Utc::now().naive_utc();
+                    let ics = crate::calendar::pass_event(&sat.name, sat.norad_id, &pass.rise, &pass.set, &text, &now);
+                    let result = crate::calendar::save(&crate::calendar::file_name(&sat.name, &pass.rise), &ics);
+                    *saved = Some((pass.index, result.unwrap_or_else(|e| format!("Couldn't save: {e}"))));
+                }
+                if let Some((_, message)) = saved.as_ref().filter(|(i, _)| *i == pass.index) {
+                    ui.label(egui::RichText::new(message).weak().small());
+                }
+            });
             if advanced.0 {
                 advanced_details(ui, sat, obs, &peak_time);
             }
@@ -176,6 +200,7 @@ fn draw_chart(
                     .small(),
             );
         });
+    });
     if !open {
         above.chart = None;
     }

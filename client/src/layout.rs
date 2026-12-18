@@ -46,10 +46,17 @@ pub fn is_narrow(window_width: f32) -> bool {
 }
 
 /// Sidebar width: about 30% of the window, kept between 200 and 250 px, and
-/// never wider than the window itself.
+/// never wider than the window itself. On phone-sized windows it's a drawer
+/// over most of the screen instead (up to 320 px, leaving a strip to tap).
 pub fn sidebar_width(window_width: f32) -> f32 {
+    if window_width < PHONE_WIDTH {
+        return (window_width - 48.0).clamp(window_width.min(200.0), 320.0);
+    }
     (window_width * 0.3).clamp(200.0, 250.0).min(window_width)
 }
+
+/// Below this width the layout is the phone one.
+pub const PHONE_WIDTH: f32 = 520.0;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum InfoPlacement {
@@ -104,7 +111,7 @@ mod tests {
         // The window from the bug report: ~480 px wide.
         assert!(is_narrow(480.0));
         let side = sidebar_width(480.0);
-        assert_eq!(side, 200.0);
+        assert_eq!(side, 320.0, "phone-sized: drawer");
         match info_placement(480.0 - side, 1000.0) {
             InfoPlacement::Bottom { height } => assert!(height <= 1000.0 * 0.5),
             other => panic!("expected bottom sheet, got {other:?}"),

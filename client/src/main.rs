@@ -6,6 +6,7 @@
 
 mod above_me;
 mod advanced;
+mod calendar;
 mod camera;
 mod catalog;
 mod earth;
