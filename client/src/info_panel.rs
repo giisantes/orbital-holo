@@ -31,6 +31,9 @@ fn draw_info_panel(
     snapshot: Res<Snapshot>,
     mut selection: ResMut<Selection>,
     mut rects: ResMut<PanelRects>,
+    wiki: Res<crate::lookup::WikiLinks>,
+    extras: Res<crate::extras::Extras>,
+    advanced: Res<crate::advanced::Advanced>,
 ) -> Result {
     rects.info = None;
     rects.model = None;
@@ -108,6 +111,36 @@ fn draw_info_panel(
             None => section(ui, "RIGHT NOW", &[("Position", "Unavailable".to_owned())]),
         }
 
+        if let Some(build) = extras.physical.get(&sat.norad_id) {
+            let metres = |v: Option<f64>| v.map(|m| format!("{m:.1} m"));
+            let rows: Vec<(&str, String)> = [
+                // GCAT gives the launch mass of this catalogued piece: for the
+                // ISS that's the first module, not the whole station.
+                ("Mass at launch", build.mass_kg().map(crate::extras::format_mass)),
+                ("Length", metres(build.length_m())),
+                ("Diameter", metres(build.diameter_m())),
+                ("Span", metres(build.span_m())),
+                ("Shape", build.shape().map(str::to_owned)),
+            ]
+            .into_iter()
+            .filter_map(|(k, v)| Some((k, v?)))
+            .collect();
+            if !rows.is_empty() {
+                section(ui, "BUILD", &rows);
+            }
+        }
+
+        if let Some(crew) = extras.crew.get(&sat.norad_id).filter(|c| !c.is_empty()) {
+            ui.add_space(8.0);
+            ui.label(display(&format!("ON BOARD ({})", crew.len()), 11.0));
+            for member in crew {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(&member.name);
+                    ui.label(egui::RichText::new(format!("{} · {}", member.role, member.expedition)).weak());
+                });
+            }
+        }
+
         let (apogee, perigee) = sat.apogee_perigee_km();
         section(ui, "ORBIT", &[
             ("Period", format!("{:.1} min", sat.period_minutes())),
@@ -117,8 +150,18 @@ fn draw_info_panel(
             ("Data age", format_age_hours((now - sat.epoch()).num_minutes() as f64 / 60.0)),
         ]);
 
+        if advanced.0 {
+            section(ui, "ADVANCED", &crate::advanced::element_rows(sat, &now));
+        }
+
         ui.add_space(8.0);
         ui.label(display("FIND OUT MORE", 11.0));
+        // Checked in lookup.rs to be an en.wikipedia.org article URL.
+        if let Some(url) = wiki.get(sat.norad_id) {
+            ui.hyperlink_to("Wikipedia", url).on_hover_text("What it is and what it's for");
+        } else if wiki.is_loading(sat.norad_id) {
+            ui.label(egui::RichText::new("Wikipedia…").weak());
+        }
         for link in links::links_for(sat.norad_id) {
             // Opens in the default browser (new tab on the web build).
             ui.hyperlink_to(link.text, &link.url).on_hover_text(link.hint);

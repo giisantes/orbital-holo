@@ -113,6 +113,7 @@ fn show_layer_of(filter: &mut ViewFilter, category: Category) {
         Category::Station => filter.show_stations = true,
         Category::Starlink => filter.show_starlink = true,
         Category::MegaConstellation => filter.show_mega_constellations = true,
+        Category::Debris => filter.show_debris = true,
         Category::Other => filter.show_other = true,
     }
 }
@@ -123,6 +124,7 @@ struct CategoryCounts {
     station: usize,
     starlink: usize,
     mega: usize,
+    debris: usize,
     other: usize,
 }
 
@@ -133,6 +135,7 @@ fn count_categories(mut commands: Commands, catalogue: Res<Catalogue>) {
             Category::Station => c.station += 1,
             Category::Starlink => c.starlink += 1,
             Category::MegaConstellation => c.mega += 1,
+            Category::Debris => c.debris += 1,
             Category::Other => c.other += 1,
         }
     }
@@ -251,10 +254,13 @@ fn draw_sidebar(
     mut selection: ResMut<Selection>,
     mut fly_to: ResMut<FlyTo>,
     mut above: ResMut<AboveMe>,
+    mut places: ResMut<crate::lookup::PlaceSearch>,
     geo: Res<GeoInbox>,
     catalogue: Res<Catalogue>,
     counts: Option<Res<CategoryCounts>>,
     fonts: Res<FontsReady>,
+    extras: Res<crate::extras::Extras>,
+    mut advanced: ResMut<crate::advanced::Advanced>,
 ) -> Result {
     if !fonts.0 {
         return Ok(());
@@ -339,6 +345,35 @@ fn draw_sidebar(
                 .id_salt("above_me_section")
                 .default_open(true)
                 .show(ui, |ui| {
+                // Type a place instead of coordinates.
+                let field = ui.add(
+                    egui::TextEdit::singleline(&mut places.query)
+                        .hint_text("Town or city")
+                        .desired_width(f32::INFINITY),
+                );
+                if field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                    places.start();
+                }
+                if places.busy {
+                    ui.label(egui::RichText::new("Looking up…").weak());
+                } else if let Some(m) = &places.message {
+                    ui.label(egui::RichText::new(m).weak());
+                }
+                let mut chosen = None;
+                for place in &places.results {
+                    if ui.selectable_label(false, &place.label).clicked() {
+                        chosen = Some(place.clone());
+                    }
+                }
+                if let Some(place) = chosen {
+                    above.lat_input = (place.lat * 100.0).round() / 100.0;
+                    above.lon_input = (place.lon * 100.0).round() / 100.0;
+                    places.query = place.label;
+                    places.results.clear();
+                    if !catalogue.0.is_empty() && above.search.is_none() {
+                        above.start(&catalogue);
+                    }
+                }
                 ui.horizontal(|ui| {
                     ui.label("Lat");
                     ui.add(egui::DragValue::new(&mut above.lat_input).speed(0.05).range(-90.0..=90.0).max_decimals(2));
@@ -368,6 +403,7 @@ fn draw_sidebar(
                         above_me::SEARCH_HOURS
                     )).weak());
                     let now = chrono::Utc::now().naive_utc();
+                    let mut spot = None;
                     for pass in above.results.iter().take(MAX_PASSES_SHOWN) {
                         let sat = &catalogue.0[pass.index];
                         let local = chrono::Local.from_utc_datetime(&pass.rise).format("%H:%M");
@@ -393,6 +429,13 @@ fn draw_sidebar(
                         if ui.selectable_label(selection.selected == Some(pass.index), text).clicked() {
                             picked = Some(pass.index);
                         }
+                        if ui.small_button("How to spot it").clicked() {
+                            picked = Some(pass.index);
+                            spot = Some(pass.clone());
+                        }
+                    }
+                    if spot.is_some() {
+                        above.chart = spot;
                     }
                 }
                 });
@@ -402,6 +445,31 @@ fn draw_sidebar(
                 show_layer_of(&mut filter, catalogue.0[i].category);
                 selection.selected = Some(i);
                 fly_to.0 = Some(i);
+            }
+
+            if !extras.launches.is_empty() {
+                ui.add_space(12.0);
+                egui::CollapsingHeader::new(display("UPCOMING LAUNCHES", 11.0))
+                    .id_salt("launches_section")
+                    .default_open(false)
+                    .show(ui, |ui| {
+                        let now = chrono::Utc::now();
+                        for launch in &extras.launches {
+                            let when = chrono::DateTime::parse_from_rfc3339(&launch.net)
+                                .map(|t| {
+                                    let local = t.with_timezone(&chrono::Local).format("%a %d %b %H:%M");
+                                    let mins = (t.with_timezone(&chrono::Utc) - now).num_minutes();
+                                    format!("{local} · {}", above_me::format_until(mins))
+                                })
+                                .unwrap_or_else(|_| "Date to be confirmed".into());
+                            ui.label(&launch.name);
+                            ui.label(
+                                egui::RichText::new(format!("{when} · {}\n{}", launch.status, launch.location)).weak().small(),
+                            );
+                            ui.add_space(4.0);
+                        }
+                        ui.label(egui::RichText::new("From Launch Library 2 (thespacedevs.com)").weak().small());
+                    });
             }
 
             ui.add_space(12.0);
@@ -420,6 +488,10 @@ fn draw_sidebar(
                         format!("Other constellations ({})", counts.mega),
                     )
                     .on_hover_text("OneWeb, Kuiper, Qianfan. Toggle with C");
+                    if counts.debris > 0 {
+                        ui.checkbox(&mut filter.show_debris, format!("Debris ({})", counts.debris))
+                            .on_hover_text("Fragments of Fengyun-1C, Cosmos 2251, Iridium 33 and Cosmos 1408");
+                    }
                     ui.checkbox(&mut filter.show_other, format!("Other satellites ({})", counts.other));
                 });
             });
@@ -428,6 +500,7 @@ fn draw_sidebar(
                 (Category::Station, counts.station),
                 (Category::Starlink, counts.starlink),
                 (Category::MegaConstellation, counts.mega),
+                (Category::Debris, counts.debris),
                 (Category::Other, counts.other),
             ]
             .iter()
@@ -441,6 +514,9 @@ fn draw_sidebar(
             ui.label(display("VIEW", 11.0));
             ui.checkbox(&mut auto_rotate.0, "Auto-rotate")
                 .on_hover_text("Toggle with Space. Pauses while you hold the left mouse button");
+            ui.checkbox(&mut advanced.0, "Advanced mode").on_hover_text(
+                "Orbital elements, position uncertainty, RA/Dec on the sky chart, the day/night line and ground tracks",
+            );
 
             ui.add_space(12.0);
             ui.label(display("CONTROLS", 11.0));

@@ -229,13 +229,16 @@ fn draw_labels(
     dots: Query<(&SatelliteDot, &Transform)>,
     catalogue: Res<Catalogue>,
     selection: Res<Selection>,
+    rects: Res<crate::sidebar::PanelRects>,
 ) -> Result {
     let ctx = contexts.ctx_mut()?;
     let (camera, cam_tf) = *camera;
     if let Some(i) = selection.selected {
         if let Some((_, tf)) = dots.iter().find(|(d, _)| d.0 == i) {
             let hidden = picking::hidden_behind_sphere(cam_tf.translation(), tf.translation, earth_radius());
-            if let (false, Ok(p)) = (hidden, camera.world_to_viewport(cam_tf, tf.translation)) {
+            if let (false, Ok(p)) = (hidden, camera.world_to_viewport(cam_tf, tf.translation))
+                && !rects.contains(p)
+            {
                 name_tag(ctx, "selected_label", p, &catalogue.0[i].name, true);
             }
         }

@@ -29,7 +29,7 @@ impl Plugin for AboveMePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<AboveMe>()
             .init_resource::<GeoInbox>()
-            .add_systems(Update, (receive_geolocation, run_search, place_marker));
+            .add_systems(Update, (receive_geolocation, run_search, place_marker, pulse_marker));
     }
 }
 
@@ -42,6 +42,8 @@ pub struct AboveMe {
     pub observer: Option<Observer>,
     pub search: Option<Search>,
     pub results: Vec<Pass>,
+    /// Pass shown in the "how to spot it" chart (skychart.rs).
+    pub chart: Option<Pass>,
     /// Shown under the controls (e.g. location permission denied).
     pub message: Option<String>,
 }
@@ -49,7 +51,7 @@ pub struct AboveMe {
 impl Default for AboveMe {
     fn default() -> Self {
         // Greenwich until the user picks somewhere.
-        Self { lat_input: 51.48, lon_input: 0.0, observer: None, search: None, results: Vec::new(), message: None }
+        Self { lat_input: 51.48, lon_input: 0.0, observer: None, search: None, results: Vec::new(), chart: None, message: None }
     }
 }
 
@@ -93,7 +95,12 @@ fn run_search(catalogue: Res<Catalogue>, mut state: ResMut<AboveMe>) {
     while search.next < search.candidates.len() && started.elapsed().as_secs_f64() * 1000.0 < FRAME_BUDGET_MS {
         let i = search.candidates[search.next];
         if let Some(sat) = catalogue.0.get(i) {
-            search.found.extend(passes::find_passes(i, sat, observer, &search.start, SEARCH_HOURS, STEP_SECS));
+            let start = search.start;
+            search.found.extend(
+                passes::find_passes(i, sat, observer, &start, SEARCH_HOURS, STEP_SECS)
+                    .into_iter()
+                    .filter(|p| !always_up(p, &start)),
+            );
         }
         search.next += 1;
     }
@@ -105,9 +112,17 @@ fn run_search(catalogue: Res<Catalogue>, mut state: ResMut<AboveMe>) {
     }
 }
 
-/// A small cyan marker at the chosen location, fixed to the turning Earth.
+/// A "you are here" pin at the chosen location, fixed to the turning Earth:
+/// a ring flat on the ground, a stalk and a head. Amber, so it can't be
+/// mistaken for a satellite dot (white) or an orbit (cyan).
 #[derive(Component)]
 struct LocationMarker;
+
+/// The ground ring, which pulses gently.
+#[derive(Component)]
+struct MarkerRing;
+
+const MARKER_COLOUR: Color = Color::srgb(1.0, 0.6, 0.1);
 
 fn place_marker(
     mut commands: Commands,
@@ -121,27 +136,57 @@ fn place_marker(
         return;
     }
     let Some(obs) = state.observer else { return };
-    let radius = (orbit::EARTH_RADIUS_KM / orbit::KM_PER_UNIT) as f32 * 1.004;
+    let radius = (orbit::EARTH_RADIUS_KM / orbit::KM_PER_UNIT) as f32 * 1.002;
     let at = Vec3::from(orbit::lat_lon_to_render(obs.lat_deg, obs.lon_deg, radius));
+    let pose = marker_pose(at);
     if let Ok(mut tf) = marker.single_mut() {
-        tf.translation = at;
+        *tf = pose;
         return;
     }
     let Ok(earth) = earth.single() else { return };
+    let material = materials.add(StandardMaterial { base_color: MARKER_COLOUR, unlit: true, ..default() });
     let marker = commands
-        .spawn((
-            LocationMarker,
-            // Bigger than the satellite dots so it reads as "you are here".
-            Mesh3d(meshes.add(Sphere::new(0.14).mesh().ico(2).unwrap())),
-            MeshMaterial3d(materials.add(StandardMaterial {
-                emissive: LinearRgba::rgb(0.0, 3.0, 3.0),
-                unlit: true,
-                ..default()
-            })),
-            Transform::from_translation(at),
-        ))
+        .spawn((LocationMarker, pose, Visibility::default()))
+        .with_children(|pin| {
+            pin.spawn((
+                MarkerRing,
+                Mesh3d(meshes.add(Torus::new(0.2, 0.24))),
+                MeshMaterial3d(material.clone()),
+            ));
+            pin.spawn((
+                Mesh3d(meshes.add(Cylinder::new(0.022, 0.5))),
+                MeshMaterial3d(material.clone()),
+                Transform::from_xyz(0.0, 0.25, 0.0),
+            ));
+            pin.spawn((
+                Mesh3d(meshes.add(Sphere::new(0.09).mesh().ico(2).unwrap())),
+                MeshMaterial3d(material),
+                Transform::from_xyz(0.0, 0.5, 0.0),
+            ));
+        })
         .id();
     commands.entity(earth).add_child(marker);
+}
+
+/// Stands the pin up on the surface: its local Y axis points straight out.
+fn marker_pose(surface_point: Vec3) -> Transform {
+    Transform::from_translation(surface_point)
+        .with_rotation(Quat::from_rotation_arc(Vec3::Y, surface_point.normalize()))
+}
+
+fn pulse_marker(time: Res<Time>, mut rings: Query<&mut Transform, With<MarkerRing>>) {
+    let scale = 1.0 + 0.35 * (time.elapsed_secs() * 2.5).sin().abs();
+    for mut ring in &mut rings {
+        ring.scale = Vec3::new(scale, 1.0, scale);
+    }
+}
+
+/// Geostationary and other very high satellites can sit above the horizon for
+/// the whole search: that's not a pass you can go out and watch, so it's left
+/// out of the list (it would otherwise swamp it).
+pub fn always_up(pass: &Pass, start: &chrono::NaiveDateTime) -> bool {
+    pass.rise <= *start + chrono::Duration::seconds(STEP_SECS)
+        && pass.duration_minutes() >= SEARCH_HOURS * 60.0 - 2.0 * STEP_SECS as f64 / 60.0
 }
 
 /// "in 2 h 14 min", "in 9 min", "now".
@@ -224,6 +269,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn pin_points_away_from_the_earth() {
+        let at = Vec3::new(1.0, 2.0, -3.0);
+        let up = marker_pose(at).rotation * Vec3::Y;
+        assert!(up.dot(at.normalize()) > 0.9999);
+    }
+
+    #[test]
     fn time_until_reads_naturally() {
         assert_eq!(format_until(-3), "now");
         assert_eq!(format_until(9), "in 9 min");
@@ -243,7 +295,10 @@ mod tests {
         let observer = state.observer.unwrap();
         // Same passes as computing them in one go (a 12 h window can have none:
         // passes over one place come in clusters).
-        let expected = passes::find_passes(0, &catalogue.0[0], observer, &start, SEARCH_HOURS, STEP_SECS);
+        let expected: Vec<_> = passes::find_passes(0, &catalogue.0[0], observer, &start, SEARCH_HOURS, STEP_SECS)
+            .into_iter()
+            .filter(|p| !always_up(p, &start))
+            .collect();
 
         let mut app = App::new();
         app.insert_resource(catalogue).insert_resource(state).add_systems(Update, run_search);

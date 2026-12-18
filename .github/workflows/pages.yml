@@ -74,6 +74,35 @@ jobs:
           fetch satcat "https://celestrak.org/satcat/records.php?GROUP=active&FORMAT=json" \
             || echo "::warning::continuing without the catalogue"
 
+          # Debris from the big break-ups, added to gp.json so it can be shown
+          # with the Debris layer. Each group is optional.
+          for group in fengyun-1c-debris cosmos-2251-debris iridium-33-debris cosmos-1408-debris; do
+            if curl -sfL -A "orbital-holo (github.com/${GITHUB_REPOSITORY})" \
+                 "https://celestrak.org/NORAD/elements/gp.php?GROUP=$group&FORMAT=json" -o "$RUNNER_TEMP/$group.json" \
+               && jq -e 'type == "array"' "$RUNNER_TEMP/$group.json" >/dev/null; then
+              jq -s '.[0] + .[1] | unique_by(.NORAD_CAT_ID)' web/dist/data/gp.json "$RUNNER_TEMP/$group.json" > "$RUNNER_TEMP/gp.json"
+              mv "$RUNNER_TEMP/gp.json" web/dist/data/gp.json
+              echo "$group: $(jq length "$RUNNER_TEMP/$group.json") pieces"
+            else
+              echo "::warning::$group: unavailable"
+            fi
+          done
+
+      - name: Build crew, launch and size data
+        # GCAT (planet4589.org) for mass and size, Launch Library 2 for crew
+        # and launches. Anything that fails keeps the live site's copy.
+        run: |
+          site="https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}"
+          t=$RUNNER_TEMP
+          curl -sfL -A "orbital-holo (github.com/${GITHUB_REPOSITORY})" https://planet4589.org/space/gcat/tsv/cat/satcat.tsv -o $t/gcat.tsv || true
+          curl -sfL "https://ll.thespacedevs.com/2.2.0/spacestation/?status=1&mode=detailed" -o $t/stations.json || true
+          curl -sfL "https://ll.thespacedevs.com/2.2.0/launch/upcoming/?mode=list&limit=20" -o $t/launches.json || true
+          python3 scripts/extras.py web/dist/data/gp.json $t/gcat.tsv $t/stations.json $t/launches.json web/dist/data || true
+          for name in physical crew launches; do
+            [ -s web/dist/data/$name.json ] || curl -sfL "$site/data/$name.json" -o web/dist/data/$name.json \
+              || echo "::warning::$name: no data"
+          done
+
       - uses: actions/upload-pages-artifact@v5
         with:
           path: web/dist

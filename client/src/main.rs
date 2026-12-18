@@ -5,13 +5,16 @@
 //! Usage: `cargo run --release [-- <backend URL | path/to/gp.json>]`
 
 mod above_me;
+mod advanced;
 mod camera;
 mod catalog;
 mod earth;
+mod extras;
 mod holo;
 mod info_panel;
 mod layout;
 mod links;
+mod lookup;
 mod model;
 mod orbit;
 mod passes;
@@ -20,6 +23,7 @@ mod satellites;
 mod search;
 mod selection;
 mod sidebar;
+mod skychart;
 mod source;
 mod touch;
 
@@ -53,6 +57,10 @@ fn main() {
         .add_plugins((
             holo::HoloPlugin,
             model::ModelPlugin,
+            lookup::LookupPlugin,
+            extras::ExtrasPlugin,
+            advanced::AdvancedPlugin,
+            skychart::SkyChartPlugin,
             camera::OrbitCameraPlugin,
             earth::EarthPlugin,
             satellites::SatellitesPlugin::new(source),

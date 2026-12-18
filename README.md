@@ -96,6 +96,10 @@ The backend means visitors never hit CelesTrak directly; it refreshes at most ev
 - `above_me.rs`: "What's above me?" search, spread across frames; browser geolocation
 - `touch.rs`: touch gestures (drag, pinch, tap)
 - `links.rs`: "find out more" links (Heavens-Above, N2YO, In-The-Sky.org) built only from the NORAD ID
+- `skychart.rs`: the "how to spot it" sky chart (stars from `data/sky.json`, Yale BSC via d3-celestial, BSD-3)
+- `advanced.rs`: advanced mode (elements, uncertainty model, RA/Dec, terminator, ground track)
+- `extras.rs` + `scripts/extras.py`: mass and size (GCAT), station crews and upcoming launches (Launch Library 2), built by the Pages workflow
+- `lookup.rs`: place-name search and Wikipedia article lookup
 - `sidebar.rs`: collapsible sidebar (egui) with layer toggles
 
 ## Roadmap
@@ -106,6 +110,7 @@ The backend means visitors never hit CelesTrak directly; it refreshes at most ev
   - [x] collapsible sidebar with layer toggles, hide-all, auto-rotate with momentum
   - [x] click to select, hover names
   - [x] info panel (speed, altitude, position, launch date, owner from SATCAT) and search by name / NORAD ID
+  - [x] Wikipedia link for the selected object, looked up on Wikidata by NORAD ID
 - [x] **Web**: WebAssembly build on GitHub Pages, touch controls (drag, pinch, tap), orbital data
   refreshed by a scheduled GitHub Action so no server is needed
 - [ ] **What's above me?** (simple mode)
@@ -113,10 +118,11 @@ The backend means visitors never hit CelesTrak directly; it refreshes at most ev
     time, duration, peak height and direction, flagged when visible to the eye; click one to see it
   - [ ] a simple sky view, and a spotting guide: a small star chart with constellation lines
     showing the satellite's track and times across the sky
-  - [ ] place-name search (#2)
-- [x] **M3**: zoom animation, hologram-shaded spinning procedural models by object type (detailed NASA models still to come)
-- [ ] **M4**: mass/size from GCAT, crew info, debris toggle, upcoming launches
-- [ ] **M5**: advanced mode (off by default, enabled in settings) for hobbyists and professionals
+  - [x] "how to spot it" sky chart: stars, constellations and the pass track with times
+  - [x] place-name search (Open-Meteo geocoding) and an amber "you are here" pin
+- [x] **M3**: zoom animation, hologram-shaded spinning procedural models by object type with detailed models of the ISS, Tiangong, Hubble and Starlink
+- [x] **M4**: mass/size from GCAT, who is on board the stations, debris layer (major break-ups), upcoming launches
+- [x] **M5**: advanced mode: orbital elements, rough position uncertainty and what it means for a pass (± seconds, ± degrees), RA/Dec at the peak, day/night line, ground track
   - precise pass predictions and az/el, RA/Dec along the track for telescope users
   - orbital elements and derived values, data age, ground tracks, day/night terminator and Earth's shadow, coverage footprint
   - close approaches between objects, CSV/OMM export
@@ -139,3 +145,10 @@ Greenwich Mean Sidereal Time each frame: one transform instead of thousands.
 ## Licence
 
 Code is MIT licensed (see `LICENSE`). Orbital data comes from CelesTrak and is not covered by this licence. The bundled Orbitron and Exo 2 fonts are under the SIL Open Font License.
+
+Other data and its terms:
+
+- Mass and size: [GCAT](https://planet4589.org/space/gcat/) by Jonathan McDowell (CC BY 4.0).
+- Station crews and upcoming launches: [Launch Library 2](https://thespacedevs.com/llapi) by The Space Devs.
+- Stars and constellation lines: the Yale Bright Star Catalogue via [d3-celestial](https://github.com/ofrohn/d3-celestial) by Olaf Frohn (BSD-3-Clause, see `client/data/LICENSE-d3-celestial`).
+- Place search: [Open-Meteo geocoding](https://open-meteo.com/en/docs/geocoding-api) (CC BY 4.0). Wikipedia links: [Wikidata](https://www.wikidata.org/) (CC0).
