@@ -7,10 +7,14 @@ click any dot to see what it is, and find out what's passing over you tonight.
 
 ![Orbital Holo: the ISS selected on a spinning globe of satellites](docs/demo.gif)
 
-- **~17,000 real satellites**, positioned with SGP4 from CelesTrak data refreshed every 6 hours
-- **Click or search** (name, NORAD ID or designator) for what it is, who launched it, where it is now and its orbit
-- **What's above me?** Passes over your location in the next 12 hours, flagged when visible to the eye; predictions match [Skyfield](https://rhodesmill.org/skyfield/) to within seconds
-- **Runs anywhere**: one Rust codebase for desktop and the web (WebAssembly), no server needed
+- **~19,000 real objects**, positioned with SGP4 from CelesTrak data refreshed every 6 hours, debris included
+- **Click or search** (name, NORAD ID or designator) for what it is, who launched it, its size and mass, who's on board, and a spinning hologram model
+- **What's above me?** Type your town and get the passes you can see by eye in the next 12 hours; predictions match [Skyfield](https://rhodesmill.org/skyfield/) to within seconds
+- **How to spot it**: a chart of your sky with the stars, constellations and the satellite's path, plus "add to calendar" with a reminder
+- **Advanced mode** for hobbyists: orbital elements, position uncertainty, RA/Dec, ground tracks and the day/night line
+- **Runs anywhere**: one Rust codebase for desktop and the web (WebAssembly), phones included, no server needed
+
+<img src="docs/sky-chart.png" alt="The how-to-spot-it sky chart on a phone" width="300">
 
 ## How it's built
 
@@ -118,7 +122,7 @@ The backend means visitors never hit CelesTrak directly; it refreshes at most ev
     time, duration, peak height and direction, flagged when visible to the eye; click one to see it
   - [ ] a simple sky view, and a spotting guide: a small star chart with constellation lines
     showing the satellite's track and times across the sky
-  - [x] "how to spot it" sky chart: stars, constellations and the pass track with times
+  - [x] "how to spot it" sky chart: stars, constellations and the pass track with times, and add to calendar
   - [x] place-name search (Open-Meteo geocoding) and an amber "you are here" pin
 - [x] **M3**: zoom animation, hologram-shaded spinning procedural models by object type with detailed models of the ISS, Tiangong, Hubble and Starlink
 - [x] **M4**: mass/size from GCAT, who is on board the stations, debris layer (major break-ups), upcoming launches
