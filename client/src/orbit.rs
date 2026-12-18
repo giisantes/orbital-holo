@@ -19,6 +19,8 @@ pub enum Category {
     Starlink,
     /// OneWeb, Kuiper, Qianfan: other large constellations, hidden by default.
     MegaConstellation,
+    /// Fragments from break-ups and collisions ("... DEB"). Hidden by default.
+    Debris,
     Other,
 }
 
@@ -29,6 +31,8 @@ const MEGA_PREFIXES: [&str; 3] = ["ONEWEB", "KUIPER", "QIANFAN"];
 pub fn categorise(name: &str, norad_id: u64) -> Category {
     if STATION_IDS.contains(&norad_id) {
         Category::Station
+    } else if name.ends_with(" DEB") || name.contains(" DEB ") {
+        Category::Debris
     } else if name.starts_with("STARLINK") {
         Category::Starlink
     } else if MEGA_PREFIXES.iter().any(|p| name.starts_with(p)) {
@@ -241,6 +245,8 @@ mod tests {
         assert_eq!(categorise("STARLINK-1007", 44713), Category::Starlink);
         assert_eq!(categorise("ONEWEB-0012", 44057), Category::MegaConstellation);
         assert_eq!(categorise("NOAA 19", 33591), Category::Other);
+        assert_eq!(categorise("FENGYUN 1C DEB", 29733), Category::Debris);
+        assert_eq!(categorise("FENGYUN 1C", 25730), Category::Other);
         assert_eq!(iss().category, Category::Station);
         assert!((iss().period_minutes() - 92.9).abs() < 0.5);
     }

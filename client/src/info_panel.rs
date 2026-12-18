@@ -32,6 +32,7 @@ fn draw_info_panel(
     mut selection: ResMut<Selection>,
     mut rects: ResMut<PanelRects>,
     wiki: Res<crate::lookup::WikiLinks>,
+    extras: Res<crate::extras::Extras>,
 ) -> Result {
     rects.info = None;
     rects.model = None;
@@ -107,6 +108,36 @@ fn draw_info_panel(
                 ("Above", format_lat_lon(lat, lon)),
             ]),
             None => section(ui, "RIGHT NOW", &[("Position", "Unavailable".to_owned())]),
+        }
+
+        if let Some(build) = extras.physical.get(&sat.norad_id) {
+            let metres = |v: Option<f64>| v.map(|m| format!("{m:.1} m"));
+            let rows: Vec<(&str, String)> = [
+                // GCAT gives the launch mass of this catalogued piece: for the
+                // ISS that's the first module, not the whole station.
+                ("Mass at launch", build.mass_kg().map(crate::extras::format_mass)),
+                ("Length", metres(build.length_m())),
+                ("Diameter", metres(build.diameter_m())),
+                ("Span", metres(build.span_m())),
+                ("Shape", build.shape().map(str::to_owned)),
+            ]
+            .into_iter()
+            .filter_map(|(k, v)| Some((k, v?)))
+            .collect();
+            if !rows.is_empty() {
+                section(ui, "BUILD", &rows);
+            }
+        }
+
+        if let Some(crew) = extras.crew.get(&sat.norad_id).filter(|c| !c.is_empty()) {
+            ui.add_space(8.0);
+            ui.label(display(&format!("ON BOARD ({})", crew.len()), 11.0));
+            for member in crew {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(&member.name);
+                    ui.label(egui::RichText::new(format!("{} · {}", member.role, member.expedition)).weak());
+                });
+            }
         }
 
         let (apogee, perigee) = sat.apogee_perigee_km();

@@ -8,6 +8,7 @@ mod above_me;
 mod camera;
 mod catalog;
 mod earth;
+mod extras;
 mod holo;
 mod info_panel;
 mod layout;
@@ -56,6 +57,7 @@ fn main() {
             holo::HoloPlugin,
             model::ModelPlugin,
             lookup::LookupPlugin,
+            extras::ExtrasPlugin,
             skychart::SkyChartPlugin,
             camera::OrbitCameraPlugin,
             earth::EarthPlugin,

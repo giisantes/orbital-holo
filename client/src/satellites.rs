@@ -28,6 +28,8 @@ pub const ORBIT_PATH_REFRESH_SECS: f32 = 10.0;
 const STATION_COLOUR: LinearRgba = LinearRgba::rgb(0.0, 2.0, 2.0);
 const OTHER_COLOUR: LinearRgba = LinearRgba::rgb(1.2, 0.85, 0.15);
 const MEGA_COLOUR: LinearRgba = LinearRgba::rgb(0.15, 0.35, 0.5);
+/// Debris: dim rust red, so it reads as junk rather than working satellites.
+const DEBRIS_COLOUR: LinearRgba = LinearRgba::rgb(0.55, 0.16, 0.08);
 const STATION_PATH_COLOUR: Color = Color::srgba(0.0, 1.0, 1.0, 0.6);
 
 pub struct SatellitesPlugin {
@@ -134,6 +136,7 @@ pub struct ViewFilter {
     pub show_station_paths: bool,
     pub show_starlink: bool,
     pub show_mega_constellations: bool,
+    pub show_debris: bool,
     pub show_other: bool,
 }
 
@@ -145,6 +148,7 @@ impl Default for ViewFilter {
             show_station_paths: true,
             show_starlink: false,
             show_mega_constellations: false,
+            show_debris: false,
             show_other: true,
         }
     }
@@ -157,6 +161,7 @@ impl ViewFilter {
                 Category::Station => self.show_stations,
                 Category::Starlink => self.show_starlink,
                 Category::MegaConstellation => self.show_mega_constellations,
+                Category::Debris => self.show_debris,
                 Category::Other => self.show_other,
             }
     }
@@ -283,6 +288,7 @@ fn spawn_dots(
     let station = style(0.12, STATION_COLOUR, meshes, materials);
     let other = style(0.03, OTHER_COLOUR, meshes, materials);
     let mega = style(0.02, MEGA_COLOUR, meshes, materials);
+    let debris = style(0.02, DEBRIS_COLOUR, meshes, materials);
 
     let dots: Vec<_> = sats
         .iter()
@@ -291,6 +297,7 @@ fn spawn_dots(
             let s = match sat.category {
                 Category::Station => &station,
                 Category::Starlink | Category::MegaConstellation => &mega,
+                Category::Debris => &debris,
                 Category::Other => &other,
             };
             (

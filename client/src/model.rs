@@ -40,8 +40,10 @@ impl ModelKind {
     /// Picks the model from the orbit category and the SATCAT object type
     /// (`PAY`, `R/B`, `DEB`, `UNK`). Unknown objects get the satellite model.
     pub fn for_object(category: Category, object_type: Option<&str>) -> Self {
-        if category == Category::Station {
-            return Self::Station;
+        match category {
+            Category::Station => return Self::Station,
+            Category::Debris => return Self::Debris,
+            _ => {}
         }
         match object_type {
             Some("R/B") => Self::RocketBody,

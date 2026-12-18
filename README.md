@@ -97,6 +97,7 @@ The backend means visitors never hit CelesTrak directly; it refreshes at most ev
 - `touch.rs`: touch gestures (drag, pinch, tap)
 - `links.rs`: "find out more" links (Heavens-Above, N2YO, In-The-Sky.org) built only from the NORAD ID
 - `skychart.rs`: the "how to spot it" sky chart (stars from `data/sky.json`, Yale BSC via d3-celestial, BSD-3)
+- `extras.rs` + `scripts/extras.py`: mass and size (GCAT), station crews and upcoming launches (Launch Library 2), built by the Pages workflow
 - `lookup.rs`: place-name search and Wikipedia article lookup
 - `sidebar.rs`: collapsible sidebar (egui) with layer toggles
 
@@ -119,7 +120,7 @@ The backend means visitors never hit CelesTrak directly; it refreshes at most ev
   - [x] "how to spot it" sky chart: stars, constellations and the pass track with times
   - [x] place-name search (Open-Meteo geocoding) and an amber "you are here" pin
 - [x] **M3**: zoom animation, hologram-shaded spinning procedural models by object type (detailed NASA models still to come)
-- [ ] **M4**: mass/size from GCAT, crew info, debris toggle, upcoming launches
+- [x] **M4**: mass/size from GCAT, who is on board the stations, debris layer (major break-ups), upcoming launches
 - [ ] **M5**: advanced mode (off by default, enabled in settings) for hobbyists and professionals
   - precise pass predictions and az/el, RA/Dec along the track for telescope users
   - orbital elements and derived values, data age, ground tracks, day/night terminator and Earth's shadow, coverage footprint
@@ -143,3 +144,10 @@ Greenwich Mean Sidereal Time each frame: one transform instead of thousands.
 ## Licence
 
 Code is MIT licensed (see `LICENSE`). Orbital data comes from CelesTrak and is not covered by this licence. The bundled Orbitron and Exo 2 fonts are under the SIL Open Font License.
+
+Other data and its terms:
+
+- Mass and size: [GCAT](https://planet4589.org/space/gcat/) by Jonathan McDowell (CC BY 4.0).
+- Station crews and upcoming launches: [Launch Library 2](https://thespacedevs.com/llapi) by The Space Devs.
+- Stars and constellation lines: the Yale Bright Star Catalogue via [d3-celestial](https://github.com/ofrohn/d3-celestial) by Olaf Frohn (BSD-3-Clause, see `client/data/LICENSE-d3-celestial`).
+- Place search: [Open-Meteo geocoding](https://open-meteo.com/en/docs/geocoding-api) (CC BY 4.0). Wikipedia links: [Wikidata](https://www.wikidata.org/) (CC0).

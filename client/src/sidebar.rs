@@ -113,6 +113,7 @@ fn show_layer_of(filter: &mut ViewFilter, category: Category) {
         Category::Station => filter.show_stations = true,
         Category::Starlink => filter.show_starlink = true,
         Category::MegaConstellation => filter.show_mega_constellations = true,
+        Category::Debris => filter.show_debris = true,
         Category::Other => filter.show_other = true,
     }
 }
@@ -123,6 +124,7 @@ struct CategoryCounts {
     station: usize,
     starlink: usize,
     mega: usize,
+    debris: usize,
     other: usize,
 }
 
@@ -133,6 +135,7 @@ fn count_categories(mut commands: Commands, catalogue: Res<Catalogue>) {
             Category::Station => c.station += 1,
             Category::Starlink => c.starlink += 1,
             Category::MegaConstellation => c.mega += 1,
+            Category::Debris => c.debris += 1,
             Category::Other => c.other += 1,
         }
     }
@@ -256,6 +259,7 @@ fn draw_sidebar(
     catalogue: Res<Catalogue>,
     counts: Option<Res<CategoryCounts>>,
     fonts: Res<FontsReady>,
+    extras: Res<crate::extras::Extras>,
 ) -> Result {
     if !fonts.0 {
         return Ok(());
@@ -442,6 +446,31 @@ fn draw_sidebar(
                 fly_to.0 = Some(i);
             }
 
+            if !extras.launches.is_empty() {
+                ui.add_space(12.0);
+                egui::CollapsingHeader::new(display("UPCOMING LAUNCHES", 11.0))
+                    .id_salt("launches_section")
+                    .default_open(false)
+                    .show(ui, |ui| {
+                        let now = chrono::Utc::now();
+                        for launch in &extras.launches {
+                            let when = chrono::DateTime::parse_from_rfc3339(&launch.net)
+                                .map(|t| {
+                                    let local = t.with_timezone(&chrono::Local).format("%a %d %b %H:%M");
+                                    let mins = (t.with_timezone(&chrono::Utc) - now).num_minutes();
+                                    format!("{local} · {}", above_me::format_until(mins))
+                                })
+                                .unwrap_or_else(|_| "Date to be confirmed".into());
+                            ui.label(&launch.name);
+                            ui.label(
+                                egui::RichText::new(format!("{when} · {}\n{}", launch.status, launch.location)).weak().small(),
+                            );
+                            ui.add_space(4.0);
+                        }
+                        ui.label(egui::RichText::new("From Launch Library 2 (thespacedevs.com)").weak().small());
+                    });
+            }
+
             ui.add_space(12.0);
             ui.label(display("LAYERS", 11.0));
             ui.checkbox(&mut filter.show_satellites, "Show satellites")
@@ -458,6 +487,10 @@ fn draw_sidebar(
                         format!("Other constellations ({})", counts.mega),
                     )
                     .on_hover_text("OneWeb, Kuiper, Qianfan. Toggle with C");
+                    if counts.debris > 0 {
+                        ui.checkbox(&mut filter.show_debris, format!("Debris ({})", counts.debris))
+                            .on_hover_text("Fragments of Fengyun-1C, Cosmos 2251, Iridium 33 and Cosmos 1408");
+                    }
                     ui.checkbox(&mut filter.show_other, format!("Other satellites ({})", counts.other));
                 });
             });
@@ -466,6 +499,7 @@ fn draw_sidebar(
                 (Category::Station, counts.station),
                 (Category::Starlink, counts.starlink),
                 (Category::MegaConstellation, counts.mega),
+                (Category::Debris, counts.debris),
                 (Category::Other, counts.other),
             ]
             .iter()
