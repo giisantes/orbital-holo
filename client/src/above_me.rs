@@ -42,6 +42,8 @@ pub struct AboveMe {
     pub observer: Option<Observer>,
     pub search: Option<Search>,
     pub results: Vec<Pass>,
+    /// Pass shown in the "how to spot it" chart (skychart.rs).
+    pub chart: Option<Pass>,
     /// Shown under the controls (e.g. location permission denied).
     pub message: Option<String>,
 }
@@ -49,7 +51,7 @@ pub struct AboveMe {
 impl Default for AboveMe {
     fn default() -> Self {
         // Greenwich until the user picks somewhere.
-        Self { lat_input: 51.48, lon_input: 0.0, observer: None, search: None, results: Vec::new(), message: None }
+        Self { lat_input: 51.48, lon_input: 0.0, observer: None, search: None, results: Vec::new(), chart: None, message: None }
     }
 }
 
@@ -93,7 +95,12 @@ fn run_search(catalogue: Res<Catalogue>, mut state: ResMut<AboveMe>) {
     while search.next < search.candidates.len() && started.elapsed().as_secs_f64() * 1000.0 < FRAME_BUDGET_MS {
         let i = search.candidates[search.next];
         if let Some(sat) = catalogue.0.get(i) {
-            search.found.extend(passes::find_passes(i, sat, observer, &search.start, SEARCH_HOURS, STEP_SECS));
+            let start = search.start;
+            search.found.extend(
+                passes::find_passes(i, sat, observer, &start, SEARCH_HOURS, STEP_SECS)
+                    .into_iter()
+                    .filter(|p| !always_up(p, &start)),
+            );
         }
         search.next += 1;
     }
@@ -172,6 +179,14 @@ fn pulse_marker(time: Res<Time>, mut rings: Query<&mut Transform, With<MarkerRin
     for mut ring in &mut rings {
         ring.scale = Vec3::new(scale, 1.0, scale);
     }
+}
+
+/// Geostationary and other very high satellites can sit above the horizon for
+/// the whole search: that's not a pass you can go out and watch, so it's left
+/// out of the list (it would otherwise swamp it).
+pub fn always_up(pass: &Pass, start: &chrono::NaiveDateTime) -> bool {
+    pass.rise <= *start + chrono::Duration::seconds(STEP_SECS)
+        && pass.duration_minutes() >= SEARCH_HOURS * 60.0 - 2.0 * STEP_SECS as f64 / 60.0
 }
 
 /// "in 2 h 14 min", "in 9 min", "now".
@@ -280,7 +295,10 @@ mod tests {
         let observer = state.observer.unwrap();
         // Same passes as computing them in one go (a 12 h window can have none:
         // passes over one place come in clusters).
-        let expected = passes::find_passes(0, &catalogue.0[0], observer, &start, SEARCH_HOURS, STEP_SECS);
+        let expected: Vec<_> = passes::find_passes(0, &catalogue.0[0], observer, &start, SEARCH_HOURS, STEP_SECS)
+            .into_iter()
+            .filter(|p| !always_up(p, &start))
+            .collect();
 
         let mut app = App::new();
         app.insert_resource(catalogue).insert_resource(state).add_systems(Update, run_search);

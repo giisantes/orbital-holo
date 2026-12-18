@@ -21,6 +21,7 @@ mod satellites;
 mod search;
 mod selection;
 mod sidebar;
+mod skychart;
 mod source;
 mod touch;
 
@@ -55,6 +56,7 @@ fn main() {
             holo::HoloPlugin,
             model::ModelPlugin,
             lookup::LookupPlugin,
+            skychart::SkyChartPlugin,
             camera::OrbitCameraPlugin,
             earth::EarthPlugin,
             satellites::SatellitesPlugin::new(source),

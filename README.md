@@ -96,6 +96,7 @@ The backend means visitors never hit CelesTrak directly; it refreshes at most ev
 - `above_me.rs`: "What's above me?" search, spread across frames; browser geolocation
 - `touch.rs`: touch gestures (drag, pinch, tap)
 - `links.rs`: "find out more" links (Heavens-Above, N2YO, In-The-Sky.org) built only from the NORAD ID
+- `skychart.rs`: the "how to spot it" sky chart (stars from `data/sky.json`, Yale BSC via d3-celestial, BSD-3)
 - `lookup.rs`: place-name search and Wikipedia article lookup
 - `sidebar.rs`: collapsible sidebar (egui) with layer toggles
 
@@ -115,6 +116,7 @@ The backend means visitors never hit CelesTrak directly; it refreshes at most ev
     time, duration, peak height and direction, flagged when visible to the eye; click one to see it
   - [ ] a simple sky view, and a spotting guide: a small star chart with constellation lines
     showing the satellite's track and times across the sky
+  - [x] "how to spot it" sky chart: stars, constellations and the pass track with times
   - [x] place-name search (Open-Meteo geocoding) and an amber "you are here" pin
 - [x] **M3**: zoom animation, hologram-shaded spinning procedural models by object type (detailed NASA models still to come)
 - [ ] **M4**: mass/size from GCAT, crew info, debris toggle, upcoming launches

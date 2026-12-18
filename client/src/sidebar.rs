@@ -398,6 +398,7 @@ fn draw_sidebar(
                         above_me::SEARCH_HOURS
                     )).weak());
                     let now = chrono::Utc::now().naive_utc();
+                    let mut spot = None;
                     for pass in above.results.iter().take(MAX_PASSES_SHOWN) {
                         let sat = &catalogue.0[pass.index];
                         let local = chrono::Local.from_utc_datetime(&pass.rise).format("%H:%M");
@@ -423,6 +424,13 @@ fn draw_sidebar(
                         if ui.selectable_label(selection.selected == Some(pass.index), text).clicked() {
                             picked = Some(pass.index);
                         }
+                        if ui.small_button("How to spot it").clicked() {
+                            picked = Some(pass.index);
+                            spot = Some(pass.clone());
+                        }
+                    }
+                    if spot.is_some() {
+                        above.chart = spot;
                     }
                 }
                 });
