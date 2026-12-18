@@ -5,6 +5,7 @@
 //! Usage: `cargo run --release [-- <backend URL | path/to/gp.json>]`
 
 mod above_me;
+mod advanced;
 mod camera;
 mod catalog;
 mod earth;
@@ -58,6 +59,7 @@ fn main() {
             model::ModelPlugin,
             lookup::LookupPlugin,
             extras::ExtrasPlugin,
+            advanced::AdvancedPlugin,
             skychart::SkyChartPlugin,
             camera::OrbitCameraPlugin,
             earth::EarthPlugin,

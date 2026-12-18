@@ -97,6 +97,7 @@ The backend means visitors never hit CelesTrak directly; it refreshes at most ev
 - `touch.rs`: touch gestures (drag, pinch, tap)
 - `links.rs`: "find out more" links (Heavens-Above, N2YO, In-The-Sky.org) built only from the NORAD ID
 - `skychart.rs`: the "how to spot it" sky chart (stars from `data/sky.json`, Yale BSC via d3-celestial, BSD-3)
+- `advanced.rs`: advanced mode (elements, uncertainty model, RA/Dec, terminator, ground track)
 - `extras.rs` + `scripts/extras.py`: mass and size (GCAT), station crews and upcoming launches (Launch Library 2), built by the Pages workflow
 - `lookup.rs`: place-name search and Wikipedia article lookup
 - `sidebar.rs`: collapsible sidebar (egui) with layer toggles
@@ -121,7 +122,7 @@ The backend means visitors never hit CelesTrak directly; it refreshes at most ev
   - [x] place-name search (Open-Meteo geocoding) and an amber "you are here" pin
 - [x] **M3**: zoom animation, hologram-shaded spinning procedural models by object type (detailed NASA models still to come)
 - [x] **M4**: mass/size from GCAT, who is on board the stations, debris layer (major break-ups), upcoming launches
-- [ ] **M5**: advanced mode (off by default, enabled in settings) for hobbyists and professionals
+- [x] **M5**: advanced mode: orbital elements, rough position uncertainty and what it means for a pass (± seconds, ± degrees), RA/Dec at the peak, day/night line, ground track
   - precise pass predictions and az/el, RA/Dec along the track for telescope users
   - orbital elements and derived values, data age, ground tracks, day/night terminator and Earth's shadow, coverage footprint
   - close approaches between objects, CSV/OMM export

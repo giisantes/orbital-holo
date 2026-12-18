@@ -138,6 +138,7 @@ fn draw_chart(
     fonts: Res<FontsReady>,
     catalogue: Res<Catalogue>,
     mut above: ResMut<AboveMe>,
+    advanced: Res<crate::advanced::Advanced>,
 ) -> Result {
     let (Some(pass), Some(obs)) = (above.chart.clone(), above.observer) else { return Ok(()) };
     if !fonts.0 {
@@ -166,6 +167,9 @@ fn draw_chart(
             let near = paint(ui.painter_at(rect.expand(2.0)), rect, obs, &peak_time, &points);
             ui.add_space(4.0);
             ui.label(directions(&points, &pass, near.as_deref()));
+            if advanced.0 {
+                advanced_details(ui, sat, obs, &peak_time);
+            }
             ui.label(
                 egui::RichText::new("Hold the chart over your head with north at the top. Stars shown as they'll be at the highest point.")
                     .weak()
@@ -176,6 +180,32 @@ fn draw_chart(
         above.chart = None;
     }
     Ok(())
+}
+
+/// RA/Dec and expected error at the highest point, for pointing a telescope.
+fn advanced_details(ui: &mut egui::Ui, sat: &crate::orbit::Satellite, obs: Observer, peak: &NaiveDateTime) {
+    use crate::advanced as adv;
+    let Some(state) = sat.state_at(peak) else { return };
+    let (ra, dec) = adv::ra_dec(obs, state.position_km, peak);
+    let site = passes::observer_position(obs, peak);
+    let range = (0..3).map(|i| (state.position_km[i] - site[i]).powi(2)).sum::<f64>().sqrt();
+    let speed = state.velocity_kms.iter().map(|v| v * v).sum::<f64>().sqrt();
+    let (_, perigee) = sat.apogee_perigee_km();
+    let sigma = adv::position_uncertainty_km(perigee, adv::age_days(sat, &chrono::Utc::now().naive_utc()));
+    let (secs, deg) = adv::pass_uncertainty(sigma, speed, range);
+    ui.add_space(4.0);
+    egui::Grid::new("sky_chart_advanced").num_columns(2).spacing([12.0, 2.0]).show(ui, |ui| {
+        for (k, v) in [
+            ("At peak (UTC)", peak.format("%H:%M:%S").to_string()),
+            ("RA / Dec (of date)", format!("{}  {:+.2}°", adv::format_ra(ra), dec)),
+            ("Range", format!("{range:.0} km")),
+            ("Expected error", format!("≈ ±{secs:.0} s, ±{deg:.2}° (rough)")),
+        ] {
+            ui.label(egui::RichText::new(k).weak());
+            ui.label(v);
+            ui.end_row();
+        }
+    });
 }
 
 /// Draws the chart and returns the constellation the track passes closest

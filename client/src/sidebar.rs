@@ -260,6 +260,7 @@ fn draw_sidebar(
     counts: Option<Res<CategoryCounts>>,
     fonts: Res<FontsReady>,
     extras: Res<crate::extras::Extras>,
+    mut advanced: ResMut<crate::advanced::Advanced>,
 ) -> Result {
     if !fonts.0 {
         return Ok(());
@@ -513,6 +514,9 @@ fn draw_sidebar(
             ui.label(display("VIEW", 11.0));
             ui.checkbox(&mut auto_rotate.0, "Auto-rotate")
                 .on_hover_text("Toggle with Space. Pauses while you hold the left mouse button");
+            ui.checkbox(&mut advanced.0, "Advanced mode").on_hover_text(
+                "Orbital elements, position uncertainty, RA/Dec on the sky chart, the day/night line and ground tracks",
+            );
 
             ui.add_space(12.0);
             ui.label(display("CONTROLS", 11.0));

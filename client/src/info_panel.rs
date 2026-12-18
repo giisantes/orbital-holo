@@ -33,6 +33,7 @@ fn draw_info_panel(
     mut rects: ResMut<PanelRects>,
     wiki: Res<crate::lookup::WikiLinks>,
     extras: Res<crate::extras::Extras>,
+    advanced: Res<crate::advanced::Advanced>,
 ) -> Result {
     rects.info = None;
     rects.model = None;
@@ -148,6 +149,10 @@ fn draw_info_panel(
             ("Lowest", format!("{perigee:.0} km")),
             ("Data age", format_age_hours((now - sat.epoch()).num_minutes() as f64 / 60.0)),
         ]);
+
+        if advanced.0 {
+            section(ui, "ADVANCED", &crate::advanced::element_rows(sat, &now));
+        }
 
         ui.add_space(8.0);
         ui.label(display("FIND OUT MORE", 11.0));

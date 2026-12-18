@@ -74,6 +74,11 @@ impl Satellite {
         self.elements.inclination
     }
 
+    /// The raw element set, for advanced mode.
+    pub fn elements(&self) -> &sgp4::Elements {
+        &self.elements
+    }
+
     /// When the orbital data was measured; predictions degrade as this ages.
     pub fn epoch(&self) -> NaiveDateTime {
         self.elements.datetime
