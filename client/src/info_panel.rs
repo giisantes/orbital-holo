@@ -34,6 +34,8 @@ fn draw_info_panel(
     wiki: Res<crate::lookup::WikiLinks>,
     extras: Res<crate::extras::Extras>,
     advanced: Res<crate::advanced::Advanced>,
+    mut conjunctions: ResMut<crate::conjunctions::Conjunctions>,
+    mut export_status: ResMut<crate::export_ui::ExportStatus>,
 ) -> Result {
     rects.info = None;
     rects.model = None;
@@ -64,6 +66,10 @@ fn draw_info_panel(
         .inner_margin(egui::Margin::same(14));
 
     let mut close = false;
+    // Set by the close-approach list: select that object instead.
+    let mut jump_to = None;
+    let mut find_approaches = false;
+    let mut export_message = None;
     let placement = layout::info_placement(space.width(), space.height());
     let panel = match placement {
         InfoPlacement::Right { width } => egui::Panel::right("info_panel").exact_size(width),
@@ -151,7 +157,55 @@ fn draw_info_panel(
         ]);
 
         if advanced.0 {
-            section(ui, "ADVANCED", &crate::advanced::element_rows(sat, &now));
+            let mut rows = crate::advanced::element_rows(sat, &now);
+            rows.extend(crate::advanced::situation_rows(sat, &now));
+            section(ui, "ADVANCED", &rows);
+
+            ui.add_space(8.0);
+            ui.label(display("EXPORT", 11.0));
+            let stem = crate::export::slug(&sat.name);
+            crate::export_ui::buttons(ui, &mut export_message, "elements (CSV)", &format!("{stem}-elements.csv"), || {
+                crate::export::elements_csv(sat, &now)
+            });
+            crate::export_ui::buttons(ui, &mut export_message, "orbit (OMM)", &format!("{stem}.omm"), || {
+                crate::export::omm_kvn(sat, &now)
+            });
+            crate::export_ui::show_status(ui, &export_status);
+
+            ui.add_space(8.0);
+            ui.label(display("CLOSE APPROACHES", 11.0));
+            match close_approach_view(&conjunctions, index) {
+                ApproachView::Idle => {
+                    find_approaches = ui
+                        .small_button("Find in the next 24 h")
+                        .on_hover_text("Checks every object whose altitude overlaps this one's. Takes a little while.")
+                        .clicked();
+                }
+                ApproachView::Searching(done) => {
+                    ui.add(egui::ProgressBar::new(done).text("Checking the catalogue…"));
+                }
+                ApproachView::Done => {
+                    ui.label(egui::RichText::new(format!(
+                        "{} within {:.0} km, out of {} objects at overlapping altitudes",
+                        conjunctions.results.len(),
+                        crate::conjunctions::THRESHOLD_KM,
+                        conjunctions.checked,
+                    )).weak());
+                    for approach in &conjunctions.results {
+                        let Some(other) = catalogue.0.get(approach.index) else { continue };
+                        let mins = (approach.time - now).num_minutes();
+                        let when = format!("{} UTC · {}", approach.time.format("%H:%M:%S"), crate::above_me::format_until(mins));
+                        if ui.link(&other.name).on_hover_text("Select this object").clicked() {
+                            jump_to = Some(approach.index);
+                        }
+                        ui.label(egui::RichText::new(format!("{when}\n{}", crate::conjunctions::describe(approach))).weak().small());
+                    }
+                    ui.label(egui::RichText::new(
+                        "A screening aid, not a collision warning: public orbital data is only good to a few km.",
+                    ).weak().small());
+                    find_approaches = ui.small_button("Search again").clicked();
+                }
+            }
         }
 
         ui.add_space(8.0);
@@ -170,10 +224,38 @@ fn draw_info_panel(
     });
     rects.info = Some(shown.response.rect);
     rects.model = model_box;
+    if let Some(message) = export_message {
+        export_status.0 = Some(message);
+    }
+    if find_approaches {
+        conjunctions.start(index, &catalogue);
+    }
+    if let Some(other) = jump_to {
+        selection.selected = Some(other);
+    }
     if close {
         selection.selected = None;
     }
     Ok(())
+}
+
+/// What the close-approach section shows for the selected object.
+#[derive(Debug, PartialEq)]
+enum ApproachView {
+    /// Nothing searched for this object yet.
+    Idle,
+    Searching(f32),
+    Done,
+}
+
+fn close_approach_view(state: &crate::conjunctions::Conjunctions, selected: usize) -> ApproachView {
+    if !state.is_for(selected) {
+        return ApproachView::Idle;
+    }
+    match state.progress() {
+        Some(done) => ApproachView::Searching(done),
+        None => ApproachView::Done,
+    }
 }
 
 fn section(ui: &mut egui::Ui, title: &str, rows: &[(&str, String)]) {
@@ -215,6 +297,17 @@ mod tests {
     fn formats_coordinates_with_hemispheres() {
         assert_eq!(format_lat_lon(51.5, -0.12), "51.5° N, 0.1° W");
         assert_eq!(format_lat_lon(-33.9, 151.2), "33.9° S, 151.2° E");
+    }
+
+    #[test]
+    fn close_approach_section_follows_the_selected_object() {
+        use crate::conjunctions::Conjunctions;
+        let mut state = Conjunctions::default();
+        assert_eq!(close_approach_view(&state, 3), ApproachView::Idle);
+        state.target = Some(3);
+        assert_eq!(close_approach_view(&state, 3), ApproachView::Done);
+        // Results for one object aren't shown under another.
+        assert_eq!(close_approach_view(&state, 4), ApproachView::Idle);
     }
 
     #[test]

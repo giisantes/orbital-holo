@@ -97,7 +97,9 @@ The backend means visitors never hit CelesTrak directly; it refreshes at most ev
 - `touch.rs`: touch gestures (drag, pinch, tap)
 - `links.rs`: "find out more" links (Heavens-Above, N2YO, In-The-Sky.org) built only from the NORAD ID
 - `skychart.rs`: the "how to spot it" sky chart (stars from `data/sky.json`, Yale BSC via d3-celestial, BSD-3)
-- `advanced.rs`: advanced mode (elements, uncertainty model, RA/Dec, terminator, ground track)
+- `advanced.rs`: advanced mode (elements, uncertainty model, RA/Dec, terminator, ground track, coverage footprint, Earth's shadow)
+- `conjunctions.rs`: close approaches to the selected object over the next 24 h, searched a little each frame
+- `export.rs` + `export_ui.rs`: CSV (elements, passes, pointing along a pass) and CCSDS OMM export; saved to Downloads on desktop, downloaded in the browser
 - `extras.rs` + `scripts/extras.py`: mass and size (GCAT), station crews and upcoming launches (Launch Library 2), built by the Pages workflow
 - `lookup.rs`: place-name search and Wikipedia article lookup
 - `sidebar.rs`: collapsible sidebar (egui) with layer toggles
@@ -123,9 +125,11 @@ The backend means visitors never hit CelesTrak directly; it refreshes at most ev
 - [x] **M3**: zoom animation, hologram-shaded spinning procedural models by object type with detailed models of the ISS, Tiangong, Hubble and Starlink
 - [x] **M4**: mass/size from GCAT, who is on board the stations, debris layer (major break-ups), upcoming launches
 - [x] **M5**: advanced mode: orbital elements, rough position uncertainty and what it means for a pass (± seconds, ± degrees), RA/Dec at the peak, day/night line, ground track
-  - precise pass predictions and az/el, RA/Dec along the track for telescope users
-  - orbital elements and derived values, data age, ground tracks, day/night terminator and Earth's shadow, coverage footprint
-  - close approaches between objects, CSV/OMM export
+  - [x] pointing along the whole pass for telescope users: az/el and RA/Dec every 30 s, copyable as CSV
+  - [x] orbital elements and derived values, data age, ground tracks, day/night terminator
+  - [x] coverage footprint (horizon and 10° circles), the part of the orbit in Earth's shadow, and when it next enters or leaves it
+  - [x] close approaches (screening only: each miss distance comes with its rough error, and ones the data can't resolve are labelled)
+  - [x] CSV export (elements, passes, pass track) and OMM export (CCSDS 502.0-B-2, keyword=value)
   - **uncertainty on every number**: the backend keeps orbital-data history and measures prediction
     error (old data predicted forward vs. newer data) per orbit regime and data age; errors are shown as
     along-track-stretched ellipsoids and carried into derived values by sampling (e.g. "rises 21:14:32 ± 8 s");

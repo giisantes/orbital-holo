@@ -38,7 +38,11 @@ chrono = { version = "0.4.46", default-features = false, features = ["std", "clo
 # Browser geolocation for "What's above me?" (versions already used by Bevy).
 wasm-bindgen = "0.2.130"
 js-sys = "0.3.107"
-web-sys = { version = "0.3.107", features = ["Window", "Navigator", "Geolocation"] }
+# Blob, Url and the anchor element are for saving exports as downloads.
+web-sys = { version = "0.3.107", features = [
+    "Window", "Navigator", "Geolocation",
+    "Document", "Element", "HtmlElement", "HtmlAnchorElement", "Blob", "Url",
+] }
 
 # Bevy is slow to compile in debug; optimise dependencies but keep our code fast to rebuild.
 [profile.dev]

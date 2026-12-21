@@ -8,7 +8,10 @@ mod above_me;
 mod advanced;
 mod camera;
 mod catalog;
+mod conjunctions;
 mod earth;
+mod export;
+mod export_ui;
 mod extras;
 mod holo;
 mod info_panel;
@@ -68,7 +71,9 @@ fn main() {
             selection::SelectionPlugin,
             info_panel::InfoPanelPlugin,
             above_me::AboveMePlugin,
+            conjunctions::ConjunctionsPlugin,
         ))
+        .init_resource::<export_ui::ExportStatus>()
         .add_systems(Startup, setup_camera)
         .run();
 }

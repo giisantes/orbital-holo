@@ -79,26 +79,47 @@ pub struct TrackPoint {
     pub time: NaiveDateTime,
     pub azimuth_deg: f64,
     pub elevation_deg: f64,
+    /// Right ascension and declination of date, as seen from the observer.
+    pub ra_deg: f64,
+    pub dec_deg: f64,
+    /// Distance from the observer.
+    pub range_km: f64,
     /// In sunlight (and so able to shine), not in Earth's shadow.
     pub sunlit: bool,
 }
 
 /// The satellite's path across the sky from rise to set.
 pub fn track(sat: &crate::orbit::Satellite, obs: Observer, pass: &Pass) -> Vec<TrackPoint> {
-    let mut points = Vec::new();
-    let mut t = pass.rise;
-    loop {
-        if let Some(state) = sat.state_at(&t) {
-            let (azimuth_deg, elevation_deg) = passes::look_angles(obs, state.position_km, &t);
-            let sunlit = passes::is_sunlit(state.position_km, passes::sun_position_km(&t));
-            points.push(TrackPoint { time: t, azimuth_deg, elevation_deg, sunlit });
-        }
-        if t >= pass.set {
-            break;
-        }
-        t = (t + Duration::seconds(TRACK_STEP_SECS)).min(pass.set);
+    track_every(sat, obs, pass, TRACK_STEP_SECS)
+}
+
+/// The same path at a chosen step. The first and last points are the exact
+/// rise and set; the ones between fall on whole multiples of the step
+/// (21:31:00, 21:31:30 ...), which is easier to follow by a clock.
+pub fn track_every(sat: &crate::orbit::Satellite, obs: Observer, pass: &Pass, step_secs: i64) -> Vec<TrackPoint> {
+    let step = step_secs.max(1);
+    let mut times = vec![pass.rise];
+    let first = pass.rise.and_utc().timestamp().div_euclid(step) * step + step;
+    let mut t = chrono::DateTime::from_timestamp(first, 0).map(|d| d.naive_utc()).unwrap_or(pass.set);
+    while t < pass.set {
+        times.push(t);
+        t += Duration::seconds(step);
     }
-    points
+    if pass.set > pass.rise {
+        times.push(pass.set);
+    }
+    times
+        .into_iter()
+        .filter_map(|t| {
+            let state = sat.state_at(&t)?;
+            let (azimuth_deg, elevation_deg) = passes::look_angles(obs, state.position_km, &t);
+            let (ra_deg, dec_deg) = crate::advanced::ra_dec(obs, state.position_km, &t);
+            let site = passes::observer_position(obs, &t);
+            let range_km = (0..3).map(|i| (state.position_km[i] - site[i]).powi(2)).sum::<f64>().sqrt();
+            let sunlit = passes::is_sunlit(state.position_km, passes::sun_position_km(&t));
+            Some(TrackPoint { time: t, azimuth_deg, elevation_deg, ra_deg, dec_deg, range_km, sunlit })
+        })
+        .collect()
 }
 
 /// Plain-language directions: "Look NW at 21:31. It climbs to 86° (almost
@@ -139,6 +160,7 @@ fn draw_chart(
     catalogue: Res<Catalogue>,
     mut above: ResMut<AboveMe>,
     advanced: Res<crate::advanced::Advanced>,
+    mut export_status: ResMut<crate::export_ui::ExportStatus>,
 ) -> Result {
     let (Some(pass), Some(obs)) = (above.chart.clone(), above.observer) else { return Ok(()) };
     if !fonts.0 {
@@ -153,6 +175,7 @@ fn draw_chart(
     let peak_time = points.iter().max_by(|a, b| a.elevation_deg.total_cmp(&b.elevation_deg)).map(|p| p.time).unwrap_or(pass.rise);
 
     let mut open = true;
+    let mut status = None;
     egui::Window::new(sidebar::display("HOW TO SPOT IT", 12.0))
         .id(egui::Id::new("sky_chart"))
         .open(&mut open)
@@ -169,6 +192,7 @@ fn draw_chart(
             ui.label(directions(&points, &pass, near.as_deref()));
             if advanced.0 {
                 advanced_details(ui, sat, obs, &peak_time);
+                pointing_table(ui, sat, obs, &pass, &mut status);
             }
             ui.label(
                 egui::RichText::new("Hold the chart over your head with north at the top. Stars shown as they'll be at the highest point.")
@@ -176,6 +200,9 @@ fn draw_chart(
                     .small(),
             );
         });
+    if let Some(message) = status {
+        export_status.0 = Some(message);
+    }
     if !open {
         above.chart = None;
     }
@@ -206,6 +233,56 @@ fn advanced_details(ui: &mut egui::Ui, sat: &crate::orbit::Satellite, obs: Obser
             ui.end_row();
         }
     });
+}
+
+/// Seconds between rows of the pointing table and its CSV.
+pub const POINTING_STEP_SECS: i64 = 30;
+
+/// Where to point at regular steps along the pass, for telescope users, with
+/// the same rows as CSV.
+fn pointing_table(
+    ui: &mut egui::Ui,
+    sat: &crate::orbit::Satellite,
+    obs: Observer,
+    pass: &Pass,
+    status: &mut Option<String>,
+) {
+    let rows = track_every(sat, obs, pass, POINTING_STEP_SECS);
+    egui::CollapsingHeader::new("Pointing along the pass").id_salt("pointing_table").show(ui, |ui| {
+        egui::ScrollArea::vertical().max_height(150.0).id_salt("pointing_rows").show(ui, |ui| {
+            egui::Grid::new("pointing_grid").num_columns(5).spacing([10.0, 2.0]).striped(true).show(ui, |ui| {
+                for heading in ["UTC", "Az", "El", "RA", "Dec"] {
+                    ui.label(egui::RichText::new(heading).weak().small());
+                }
+                ui.end_row();
+                for row in pointing_rows(&rows) {
+                    for cell in row {
+                        ui.label(egui::RichText::new(cell).small().monospace());
+                    }
+                    ui.end_row();
+                }
+            });
+        });
+        let name = format!("{}-pass-{}.csv", crate::export::slug(&sat.name), pass.rise.format("%Y%m%d-%H%M"));
+        crate::export_ui::buttons(ui, status, "track (CSV)", &name, || crate::export::track_csv(sat, obs, &rows));
+        ui.label(egui::RichText::new("RA/Dec are of date, as seen from your location. Times are UTC.").weak().small());
+    });
+}
+
+/// The table's cells: time, azimuth, elevation, right ascension, declination.
+pub fn pointing_rows(points: &[TrackPoint]) -> Vec<[String; 5]> {
+    points
+        .iter()
+        .map(|p| {
+            [
+                p.time.format("%H:%M:%S").to_string(),
+                format!("{:05.1}°", p.azimuth_deg),
+                format!("{:4.1}°", p.elevation_deg),
+                crate::advanced::format_ra(p.ra_deg),
+                format!("{:+06.2}°", p.dec_deg),
+            ]
+        })
+        .collect()
 }
 
 /// Draws the chart and returns the constellation the track passes closest
@@ -333,6 +410,53 @@ mod tests {
         let east = project(90.0, 0.0);
         assert!((north - egui::vec2(0.0, -1.0)).length() < 1e-6);
         assert!((east - egui::vec2(-1.0, 0.0)).length() < 1e-6);
+    }
+
+    fn iss_pass() -> (crate::orbit::Satellite, Observer, Pass) {
+        let json = r#"{"OBJECT_NAME":"ISS (ZARYA)","OBJECT_ID":"1998-067A","EPOCH":"2020-07-12T21:16:01.000416","MEAN_MOTION":15.49507896,"ECCENTRICITY":0.0001052,"INCLINATION":51.6455,"RA_OF_ASC_NODE":200.5097,"ARG_OF_PERICENTER":12.5927,"MEAN_ANOMALY":347.5352,"EPHEMERIS_TYPE":0,"CLASSIFICATION_TYPE":"U","NORAD_CAT_ID":25544,"ELEMENT_SET_NO":999,"REV_AT_EPOCH":23587,"BSTAR":0.0049,"MEAN_MOTION_DOT":0.00000406,"MEAN_MOTION_DDOT":0}"#;
+        let sat = crate::orbit::Satellite::new(serde_json::from_str(json).unwrap()).unwrap();
+        let obs = Observer { lat_deg: 51.5, lon_deg: -0.13 };
+        // The second pass after the epoch is the near-overhead one (86 degrees).
+        let pass = passes::find_passes(0, &sat, obs, &sat.epoch(), 24.0, 60).remove(1);
+        (sat, obs, pass)
+    }
+
+    #[test]
+    fn pointing_rows_run_from_rise_to_set_on_round_times() {
+        let (sat, obs, pass) = iss_pass();
+        let points = track_every(&sat, obs, &pass, 30);
+        assert_eq!(points.first().unwrap().time, pass.rise);
+        assert_eq!(points.last().unwrap().time, pass.set);
+        let inner = &points[1..points.len() - 1];
+        assert!(inner.iter().all(|p| p.time.and_utc().timestamp() % 30 == 0), "whole half-minutes");
+        assert!(points.windows(2).all(|w| w[0].time < w[1].time && (w[1].time - w[0].time).num_seconds() <= 30));
+        // Rise and set sit on the 10 degree mask; the peak matches the pass.
+        assert!((points[0].elevation_deg - passes::MIN_ELEVATION_DEG).abs() < 1.0);
+        let peak = points.iter().map(|p| p.elevation_deg).fold(0.0, f64::max);
+        assert!(peak <= pass.max_elevation_deg + 0.01 && peak > pass.max_elevation_deg - 12.0, "peak {peak}");
+    }
+
+    #[test]
+    fn pointing_is_consistent_between_the_two_coordinate_systems() {
+        // A star at the track's RA/Dec must appear at the track's az/el: the
+        // table's two halves describe the same direction.
+        let (sat, obs, pass) = iss_pass();
+        for p in track_every(&sat, obs, &pass, 60) {
+            let (az, el) = passes::look_angles(obs, star_position(p.ra_deg, p.dec_deg), &p.time);
+            assert!((el - p.elevation_deg).abs() < 0.01, "elevation {el} vs {}", p.elevation_deg);
+            let d_az = (az - p.azimuth_deg + 540.0).rem_euclid(360.0) - 180.0;
+            assert!(d_az.abs() * p.elevation_deg.to_radians().cos() < 0.01, "azimuth {az} vs {}", p.azimuth_deg);
+            // The ISS is never nearer than its altitude or beyond its horizon.
+            assert!((380.0..1600.0).contains(&p.range_km), "range {}", p.range_km);
+        }
+    }
+
+    #[test]
+    fn pointing_rows_are_fixed_width() {
+        let (sat, obs, pass) = iss_pass();
+        let rows = pointing_rows(&track_every(&sat, obs, &pass, 30));
+        assert!(rows.len() > 8);
+        assert!(rows.iter().all(|r| r[0].len() == 8 && r[1].chars().count() == 6 && r[3].len() == 11));
     }
 
     #[test]

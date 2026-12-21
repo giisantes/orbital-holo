@@ -261,6 +261,7 @@ fn draw_sidebar(
     fonts: Res<FontsReady>,
     extras: Res<crate::extras::Extras>,
     mut advanced: ResMut<crate::advanced::Advanced>,
+    mut export_status: ResMut<crate::export_ui::ExportStatus>,
 ) -> Result {
     if !fonts.0 {
         return Ok(());
@@ -328,6 +329,7 @@ fn draw_sidebar(
                 state.results_for = state.query.clone();
             }
             let mut picked = None;
+            let mut passes_export = None;
             for &i in &state.results {
                 let sat = &catalogue.0[i];
                 let label = format!("{}  ·  {}", sat.name, sat.norad_id);
@@ -437,9 +439,25 @@ fn draw_sidebar(
                     if spot.is_some() {
                         above.chart = spot;
                     }
+                    if advanced.0 && !above.results.is_empty() && let Some(obs) = above.observer {
+                        let name = format!("passes-{}.csv", now.format("%Y%m%d-%H%M"));
+                        let mut message = None;
+                        crate::export_ui::buttons(ui, &mut message, "passes (CSV)", &name, || {
+                            crate::export::passes_csv(obs, &above.results, |p| {
+                                catalogue.0.get(p.index).map(|s| (s.name.as_str(), s.norad_id))
+                            })
+                        });
+                        if message.is_some() {
+                            passes_export = message;
+                        }
+                        crate::export_ui::show_status(ui, &export_status);
+                    }
                 }
                 });
 
+            if let Some(message) = passes_export {
+                export_status.0 = Some(message);
+            }
             if let Some(i) = picked {
                 // Make sure the result is visible, then select it and face it.
                 show_layer_of(&mut filter, catalogue.0[i].category);
@@ -515,7 +533,7 @@ fn draw_sidebar(
             ui.checkbox(&mut auto_rotate.0, "Auto-rotate")
                 .on_hover_text("Toggle with Space. Pauses while you hold the left mouse button");
             ui.checkbox(&mut advanced.0, "Advanced mode").on_hover_text(
-                "Orbital elements, position uncertainty, RA/Dec on the sky chart, the day/night line and ground tracks",
+                "Orbital elements, position uncertainty, telescope pointing along a pass, footprint, Earth's shadow, close approaches, CSV and OMM export, the day/night line and ground tracks",
             );
 
             ui.add_space(12.0);
